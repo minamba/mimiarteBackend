@@ -23,7 +23,16 @@ namespace Mimiarte.Api.Services.Analytics
         /// Emplacement de la base : Analytics:GeoIpPath, sinon (par défaut) un dossier « _geoip » à côté des fichiers privés
         /// (Storage:PrivatePath, persistant sur le serveur), où GeoIpUpdater la télécharge et la tient à jour chaque mois.
         /// </summary>
-        public string Path { get; }
+        public string Path { get; private set; }
+
+        /// <summary>Dernier problème rencontré (téléchargement, écriture, lecture) : affiché dans l'admin. Null si tout va bien.</summary>
+        public string? LastProblem { get; set; }
+
+        /// <summary>Date de la dernière tentative de téléchargement (UTC), pour l'admin.</summary>
+        public DateTime? LastAttemptAt { get; set; }
+
+        /// <summary>Dossier de secours quand l'emplacement prévu n'est pas accessible en écriture (le fichier y est retéléchargé).</summary>
+        public void UseFallbackPath(string path) => Path = path;
 
         public GeoIpService(IOptions<AnalyticsOptions> options, IConfiguration config, IWebHostEnvironment env, ILogger<GeoIpService> logger)
         {
@@ -47,11 +56,13 @@ namespace Mimiarte.Api.Services.Analytics
                 lock (_gate) { old = _reader; _reader = fresh; }
                 old?.Dispose();
                 _logger.LogInformation("Fréquentation : base GeoIP chargée ({Type}, {Date:d}).", fresh.Metadata.DatabaseType, fresh.Metadata.BuildDate);
+                LastProblem = null;
                 return true;
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Fréquentation : base GeoIP illisible ({Path}), pays inconnus.", Path);
+                LastProblem = $"fichier illisible ({ex.Message})";
                 return false;
             }
         }

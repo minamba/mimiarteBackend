@@ -119,7 +119,7 @@ namespace Mimiarte.Api.Controllers
                 timeZone = _options.TimeZone,
                 googleAnalytics = new { configured = measurementId != null, measurementId },
                 clarity = new { configured = ClarityId() != null, projectId = ClarityId() },
-                geoIp = new { available = _geo.Available, attribution = GeoIpService.Attribution },
+                geoIp = new { available = _geo.Available, attribution = GeoIpService.Attribution, path = _geo.Path, problem = _geo.LastProblem, lastAttemptAt = _geo.LastAttemptAt },
                 retentionMonths = Math.Clamp(_options.RetentionMonths, 1, 25),
             });
         }

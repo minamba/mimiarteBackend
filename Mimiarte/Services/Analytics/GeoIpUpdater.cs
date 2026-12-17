@@ -29,16 +29,32 @@ namespace Mimiarte.Api.Services.Analytics
             while (!ct.IsCancellationRequested)
             {
                 try { await UpdateIfNeededAsync(ct); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException && !_geo.Path.StartsWith(FallbackDir, StringComparison.Ordinal))
                 {
-                    _logger.LogWarning("Base des pays (GeoIP) non mise à jour : {Message}. Nouvel essai demain.", ex.Message);
+                    // Dossier prévu non accessible en écriture : on retente aussitôt dans un dossier de secours du conteneur.
+                    _logger.LogWarning("Base des pays (GeoIP) : écriture impossible dans {Path} ({Message}) ; dossier de secours {Fallback}.",
+                        _geo.Path, ex.Message, FallbackDir);
+                    _geo.UseFallbackPath(System.IO.Path.Combine(FallbackDir, "dbip-country-lite.mmdb"));
+                    try { await UpdateIfNeededAsync(ct); }
+                    catch (Exception ex2) when (ex2 is not OperationCanceledException) { Fail(ex2); }
                 }
-                try { await Task.Delay(TimeSpan.FromDays(1), ct); } catch (OperationCanceledException) { return; }
+                catch (Exception ex) when (ex is not OperationCanceledException) { Fail(ex); }
+                // Base absente : nouvel essai dans une heure ; sinon, vérification quotidienne.
+                try { await Task.Delay(_geo.Available ? TimeSpan.FromDays(1) : TimeSpan.FromHours(1), ct); } catch (OperationCanceledException) { return; }
             }
+        }
+
+        private static readonly string FallbackDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mimiarte-geoip");
+
+        private void Fail(Exception ex)
+        {
+            _geo.LastProblem = ex.Message;
+            _logger.LogWarning("Base des pays (GeoIP) non mise à jour : {Message}. Nouvel essai demain.", ex.Message);
         }
 
         private async Task UpdateIfNeededAsync(CancellationToken ct)
         {
+            _geo.LastAttemptAt = DateTime.UtcNow;
             var target = _geo.Path;
             if (File.Exists(target) && DateTime.UtcNow - File.GetLastWriteTimeUtc(target) < MaxAge)
             {
