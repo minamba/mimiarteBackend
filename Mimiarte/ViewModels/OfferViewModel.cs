@@ -25,7 +25,7 @@ namespace Mimiarte.Api.ViewModels
         public string Code { get; set; } = string.Empty;
         public decimal WidthCm { get; set; }
         public decimal HeightCm { get; set; }
-        /// <summary>Proportions identiques à l'œuvre (sinon léger recadrage).</summary>
+        /// <summary>Toujours vrai depuis la règle des 3 % (17/12/2026) : seuls les formats à 3 % au plus de l'œuvre sont proposés. Gardé pour compatibilité.</summary>
         public bool Exact { get; set; }
         public bool MatAllowed { get; set; }
     }

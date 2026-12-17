@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Tests unitaires du domaine (PricingEngine.SizesFor est interne). -->
+    <InternalsVisibleTo Include="Mimiarte.Domain.Tests" />
+  </ItemGroup>
+
 </Project>

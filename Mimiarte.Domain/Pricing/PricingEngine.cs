@@ -11,9 +11,10 @@ namespace Mimiarte.Domain.Pricing
     /// - Toute autre combinaison : prix de base + (coût de la combinaison − coût de la base) × coefficient × (1 + TVA),
     ///   arrondi à un prix en 9 €. Les coûts incluent la livraison (offerte au client).
     /// - Jamais en dessous de 1,3 × le coût TTC : une option moins chère reste rentable.
-    /// - Formats : ceux dont les proportions correspondent à l'œuvre (tolérance 3 %) ; à défaut, la famille
-    ///   de proportions la plus proche si le recadrage reste sous 8 % (Exact = false) ; sinon le support
-    ///   n'est pas proposé pour cette œuvre, et la version de base passe au support suivant.
+    /// - Formats : seulement ceux dont les proportions sont à 3 % au plus de celles de l'œuvre
+    ///   (règle prioritaire de Min's, 17/12/2026 : |format ÷ image − 1| ≤ RatioTolerance, grand côté ÷ petit côté).
+    ///   Aucun repli sur une famille « proche » : sans format à 3 %, le support n'est pas proposé pour cette œuvre,
+    ///   et la version de base passe au support suivant (aucun support : offre vide, signalée dans l'admin).
     /// - Passe-partout : seulement sur les formats où il ne déforme pas l'image (série A, carrés, 61 × 45,7).
     /// - Résolution : seulement les formats que le fichier d'impression permet à MinPpi (100 ppp) au moins.
     /// </summary>
@@ -41,7 +42,7 @@ namespace Mimiarte.Domain.Pricing
             var combos = new List<(string Support, string Size, string Frame, string? Mat, int CostCents)>();
             foreach (var support in catalog)
             {
-                var sizes = SizesFor(support.Code, costs, longOverShort, settings.RatioTolerance, settings.MaxCrop, landscape, support.Mats.Count > 0)
+                var sizes = SizesFor(support.Code, costs, longOverShort, settings.RatioTolerance, landscape, support.Mats.Count > 0)
                     .Select(z => z with { Ppi = PpiFor(z, printPixels) })
                     .Where(z => printPixels == null || z.Ppi >= settings.MinPpi)   // jamais de tirage flou
                     .ToList();
@@ -135,28 +136,21 @@ namespace Mimiarte.Domain.Pricing
             return Math.Max(RoundTo9(market), minimum);
         }
 
-        /// <summary>Formats d'un support compatibles avec les proportions de l'œuvre, du plus petit au plus grand.</summary>
-        private static List<OfferSize> SizesFor(string support, IReadOnlyList<PrintCost> costs, double longOverShort,
-            double tolerance, double maxCrop, bool landscape, bool supportHasMats)
+        /// <summary>
+        /// Formats d'un support dont les proportions sont à « tolerance » (3 %) au plus de celles de l'œuvre,
+        /// du plus petit au plus grand. Écart = |(grand côté ÷ petit côté du format) ÷ (même rapport de l'image) − 1|,
+        /// borne incluse. Aucun format dans la tolérance : liste vide (jamais de repli avec recadrage).
+        /// </summary>
+        internal static List<OfferSize> SizesFor(string support, IReadOnlyList<PrintCost> costs, double longOverShort,
+            double tolerance, bool landscape, bool supportHasMats)
         {
-            var all = costs.Where(c => c.Support.Equals(support, StringComparison.OrdinalIgnoreCase))
+            var chosen = costs.Where(c => c.Support.Equals(support, StringComparison.OrdinalIgnoreCase))
                 .Select(c => c.Size).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(code => (Code: code, Dims: ParseSize(code)))
                 .Where(s => s.Dims != null)
                 .Select(s => (s.Code, Long: s.Dims!.Value.Long, Short: s.Dims.Value.Short))
+                .Where(s => RatioGap(s.Long / s.Short, longOverShort) <= tolerance)
                 .ToList();
-            if (all.Count == 0) return new List<OfferSize>();
-
-            static double Gap(double a, double b) => Math.Abs(Math.Log(a / b));
-            var exact = all.Where(s => Math.Abs(s.Long / s.Short / longOverShort - 1) <= tolerance).ToList();
-            var chosen = exact;
-            var isExact = exact.Count > 0;
-            if (!isExact)
-            {
-                var best = all.Min(s => Gap(s.Long / s.Short, longOverShort));
-                if (best > Math.Log(1 + maxCrop)) return new List<OfferSize>();   // il faudrait trop rogner l'œuvre
-                chosen = all.Where(s => Gap(s.Long / s.Short, longOverShort) - best < 0.01).ToList();
-            }
 
             return chosen
                 .OrderBy(s => s.Long * s.Short)
@@ -167,10 +161,17 @@ namespace Mimiarte.Domain.Pricing
                         || s.Code.Equals("61x45.7", StringComparison.OrdinalIgnoreCase));
                     var longMm = (int)Math.Round(s.Long * 10);
                     var shortMm = (int)Math.Round(s.Short * 10);
-                    return new OfferSize(s.Code, landscape ? longMm : shortMm, landscape ? shortMm : longMm, isExact, matAllowed);
+                    return new OfferSize(s.Code, landscape ? longMm : shortMm, landscape ? shortMm : longMm, Exact: true, matAllowed);
                 })
                 .ToList();
         }
+
+        /// <summary>
+        /// Écart de proportions entre un format et l'image (règle des 3 %) : |format ÷ image − 1|,
+        /// chaque proportion exprimée en grand côté ÷ petit côté. Arrondi à 1e-9 pour que la borne exacte (3 %) soit incluse.
+        /// </summary>
+        public static double RatioGap(double formatLongOverShort, double imageLongOverShort)
+            => Math.Round(Math.Abs(formatLongOverShort / imageLongOverShort - 1), 9);
 
         /// <summary>Résolution d'impression d'un format avec un fichier de « pixels » (0 si inconnue).</summary>
         public static int PpiFor(OfferSize size, (int Width, int Height)? pixels)

@@ -46,14 +46,11 @@ namespace Mimiarte.Domain.Pricing
         /// </summary>
         public decimal SocialContributionRate { get; set; }
 
-        /// <summary>Tolérance d'écart de proportions pour proposer un format sans recadrage visible (3 %).</summary>
-        public double RatioTolerance { get; set; } = 0.03;
-
         /// <summary>
-        /// Recadrage maximal accepté (8 %) : au-delà, le support n'est pas proposé pour cette œuvre
-        /// (on ne rogne pas une œuvre d'art pour la faire entrer dans un format).
+        /// Tolérance d'écart de proportions (3 %, règle prioritaire de Min's) : un format n'est proposé que si
+        /// |format ÷ image − 1| ≤ 3 % (grand côté ÷ petit côté). Aucun repli au-delà : pas de format, pas de vente.
         /// </summary>
-        public double MaxCrop { get; set; } = 0.08;
+        public double RatioTolerance { get; set; } = 0.03;
 
         /// <summary>
         /// Résolution minimale d'impression (pixels par pouce) : un format n'est proposé que si le fichier
