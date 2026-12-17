@@ -1,0 +1,33 @@
+@page
+@model Mimiarte.IdentityServer.Pages.Account.ConfirmEmailModel
+@{
+    ViewData["Title"] = Model.T("Confirmation de l’adresse e-mail");
+}
+
+<partial name="_AuthBackdrop" model="Model" />
+
+<div class="auth__card">
+    <partial name="_AuthCardDecor" model="Model" />
+    @if (Model.Confirmed)
+    {
+        <p class="auth__eyebrow">@Model.T("Adresse confirmée")</p>
+        <h1 class="auth__title auth__title--sm">@Model.T("Merci.")</h1>
+        <p class="auth__sub">@FormText.Rich(Model.T("Votre adresse {email} est confirmée. Votre compte Mimiarte est prêt."), ("email", $"<strong>{FormText.Enc(Model.Email)}</strong>"))</p>
+        <a href="@Model.Front("/account?confirmed=1")" class="btn-auth">
+            <span>@Model.T("Accéder à mon compte")</span>
+            <svg class="btn-auth__arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17" /><path d="m14 6 6 6-6 6" /></svg>
+        </a>
+        <p class="auth__signup"><a href="@Model.Front("/")" class="auth__link auth__link--underline">@Model.T("Découvrir les collections")</a></p>
+    }
+    else
+    {
+        <p class="auth__eyebrow">@Model.T("Lien expiré")</p>
+        <h1 class="auth__title auth__title--sm">@Model.T("Oups.")</h1>
+        <p class="auth__sub">@Model.T("Ce lien de confirmation n’est plus valide (il expire au bout de 24 heures ou a été remplacé par un plus récent).")</p>
+        <a asp-page="/Account/ResendConfirmation" asp-route-email="@Model.Email" class="btn-auth">
+            <span>@Model.T("Recevoir un nouveau lien")</span>
+            <svg class="btn-auth__arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17" /><path d="m14 6 6 6-6 6" /></svg>
+        </a>
+        <p class="auth__signup"><a href="@Model.Front("/")" class="auth__link auth__link--underline">@Model.T("Retour au site")</a></p>
+    }
+</div>

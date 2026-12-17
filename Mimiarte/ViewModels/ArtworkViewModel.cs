@@ -1,0 +1,33 @@
+namespace Mimiarte.Api.ViewModels
+{
+    public class ArtworkViewModel
+    {
+        public int Id { get; set; }
+        public int CollectionId { get; set; }
+        public string? CollectionSlug { get; set; }
+        public string? CollectionName { get; set; }
+        public string? Slug { get; set; }
+        public string? Title { get; set; }
+        public string? Description { get; set; }
+        public string? Technique { get; set; }
+        public decimal? Price { get; set; }
+        public bool IsPublished { get; set; }
+        public int? SortOrder { get; set; }
+        public string? ImagePath { get; set; }
+        public string? ImageAlt { get; set; }
+        public FramingViewModel? ImageFraming { get; set; }
+        public int? ImageWidth { get; set; }
+        public int? ImageHeight { get; set; }
+
+        /// <summary>Fichier d'impression HD présent (son chemin n'est jamais exposé).</summary>
+        public bool HasPrintFile { get; set; }
+
+        /// <summary>Première mise en ligne (tri de la page « Nouveautés »).</summary>
+        public DateTime? PublishedAt { get; set; }
+        /// <summary>« Coup de cœur » de l'équipe.</summary>
+        public bool IsFeatured { get; set; }
+        public int? PrintWidth { get; set; }
+        public int? PrintHeight { get; set; }
+        public long? PrintBytes { get; set; }
+    }
+}

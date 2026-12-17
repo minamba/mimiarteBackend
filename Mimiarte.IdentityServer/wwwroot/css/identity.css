@@ -1,0 +1,557 @@
+/* =====================================================================
+   Page de connexion Mimiarte (serveur d'identité) — même charte que le site
+   Grand écran : image plein cadre + carte ivoire à droite.
+   Téléphone : image en haut, carte qui la chevauche.
+   ===================================================================== */
+:root {
+  --black: #151515;
+  --ink: #1d1915;
+  --ivory: #f7f4ed;
+  --paper: #f6efe2;
+  --gold: #a58a58;
+  --gold-light: #d3b47a;
+  --gold-deep: #8a6a32;
+  --text: #241f1a;
+  --muted: #5f5b53;
+  --line: #e2d6c0;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: #120e0b;
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+/* ---------------------------------------------------------------- Cadrage (identique au site) */
+.framed { overflow: hidden; }
+.framed__inner {
+  position: absolute;
+  inset: 0;
+  transform: scale(var(--fz, 1));
+  transform-origin: var(--fx, 50%) var(--fy, 50%);
+}
+.framed__img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--fx, 50%) var(--fy, 50%);
+}
+@media (max-width: 899px) {
+  .framed__inner { transform: scale(var(--mfz, 1)); transform-origin: var(--mfx, 50%) var(--mfy, 50%); }
+  .framed__img { object-position: var(--mfx, 50%) var(--mfy, 50%); }
+}
+
+/* ---------------------------------------------------------------- Mise en page */
+.auth {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: clamp(1.25rem, 3vw, 2.5rem) clamp(1.25rem, 5vw, 5rem);
+  overflow: hidden;
+}
+.auth__bg { position: fixed; inset: 0; z-index: 0; }
+.auth__shade {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(14, 10, 7, 0.15) 0%, rgba(14, 10, 7, 0) 45%, rgba(14, 10, 7, 0.35) 100%),
+    linear-gradient(0deg, rgba(14, 10, 7, 0.75) 0%, rgba(14, 10, 7, 0) 45%);
+}
+
+/* Accroche en bas à gauche */
+.auth__pitch {
+  position: fixed;
+  z-index: 1;
+  left: clamp(2rem, 7vw, 8rem);
+  bottom: clamp(2.5rem, 9vh, 6rem);
+  color: var(--ivory);
+}
+.auth__pitch-eyebrow {
+  margin: 0 0 1rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--gold-light);
+}
+.auth__pitch-title {
+  margin: 0;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: clamp(2rem, 3.2vw, 3rem);
+  line-height: 1.15;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
+}
+.auth__pitch-title em { font-style: italic; color: var(--gold-light); }
+.auth__pitch-brush {
+  display: block;
+  width: 220px;
+  height: 24px;
+  margin-top: 0.2rem;
+  fill: none;
+  stroke: var(--gold-light);
+  stroke-linecap: round;
+}
+.auth__pitch-brush path:first-child { stroke-width: 2.2; }
+.auth__pitch-brush path + path { stroke-width: 1; opacity: 0.55; }
+
+/* ---------------------------------------------------------------- Carte */
+.auth__card {
+  position: relative;
+  z-index: 2;
+  width: min(100%, 560px);
+  padding: clamp(2rem, 4.5vh, 3.25rem) clamp(1.75rem, 4vw, 3.5rem) clamp(1.75rem, 4vh, 2.75rem);
+  border-radius: 44px;
+  background:
+    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(255, 255, 255, 0.65), transparent 70%),
+    linear-gradient(180deg, #f9f3e8 0%, #f2e8d7 100%);
+  box-shadow: 0 40px 90px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+  animation: cardIn 0.8s var(--ease) both;
+}
+@keyframes cardIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+
+/* Coups de pinceau dorés dans les angles */
+.auth__swash { position: absolute; pointer-events: none; fill: none; stroke-linecap: round; }
+.auth__swash path { stroke: var(--gold-light); }
+.auth__swash--top { top: -34px; right: -38px; width: 220px; height: 300px; }
+.auth__swash--top path:nth-child(1) { stroke-width: 5; opacity: 0.9; }
+.auth__swash--top path:nth-child(2) { stroke-width: 2.2; opacity: 0.75; }
+.auth__swash--top path:nth-child(3) { stroke-width: 0.9; opacity: 0.55; }
+.auth__swash--top path:nth-child(4) { stroke-width: 0.7; opacity: 0.45; }
+.auth__swash--top path:nth-child(5) { stroke-width: 0.6; opacity: 0.35; }
+.auth__swash--bottom { right: 6px; bottom: 6px; width: 170px; height: 136px; }
+.auth__swash--bottom path:nth-child(1) { stroke-width: 1.6; opacity: 0.8; }
+.auth__swash--bottom path:nth-child(2) { stroke-width: 0.9; opacity: 0.55; }
+.auth__swash--bottom path:nth-child(3) { stroke-width: 0.6; opacity: 0.4; }
+
+.auth__logo { display: block; width: min(270px, 70%); height: auto; margin: 0 auto; }
+.auth__rule {
+  display: block;
+  width: 70%;
+  height: 1px;
+  margin: 1.4rem auto 1.5rem;
+  background: linear-gradient(90deg, transparent, rgba(165, 138, 88, 0.45) 20%, rgba(165, 138, 88, 0.45) 80%, transparent);
+  position: relative;
+}
+.auth__rule::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  width: 84px;
+  height: 3px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--gold);
+}
+.auth__eyebrow {
+  margin: 0 0 0.4rem;
+  text-align: center;
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  color: var(--gold-deep);
+}
+.auth__title {
+  margin: 0;
+  text-align: center;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(3rem, 5.5vw, 4.2rem);
+  line-height: 1.05;
+  color: var(--ink);
+}
+.auth__sub { margin: 0.5rem 0 1.75rem; text-align: center; color: #4e4840; font-size: 1.05rem; }
+
+.alert {
+  margin-bottom: 1.1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 14px;
+  font-size: 0.9rem;
+  background: #fbeceb;
+  border: 1px solid #efc2bd;
+  color: #8a2a20;
+}
+
+/* ---------------------------------------------------------------- Champs */
+.field { margin-bottom: 1.15rem; }
+.field__label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.98rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+.field svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: var(--gold-deep); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.field__control { position: relative; }
+.field__control > svg { position: absolute; left: 1.3rem; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.field__control input {
+  width: 100%;
+  height: 58px;
+  padding: 0 3.4rem 0 3.6rem;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.75), rgba(250, 244, 233, 0.9));
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: inset 0 2px 4px rgba(120, 95, 60, 0.07), 0 1px 0 rgba(255, 255, 255, 0.8);
+  transition: border-color 0.25s var(--ease), box-shadow 0.25s var(--ease);
+}
+.field__control input::placeholder { color: #8b8276; }
+.field__control input:focus {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 4px rgba(165, 138, 88, 0.16), inset 0 2px 4px rgba(120, 95, 60, 0.06);
+}
+.field__eye {
+  position: absolute;
+  right: 0.9rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.field__eye:hover { background: rgba(165, 138, 88, 0.1); }
+.field__eye[aria-pressed='true'] svg { stroke: var(--ink); }
+.field__error { display: block; margin-top: 0.35rem; padding-left: 1.2rem; font-size: 0.82rem; color: #8a2a20; }
+
+/* Case à cocher + lien */
+.auth__row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0.2rem 0 1.4rem; }
+.check { display: inline-flex; align-items: center; gap: 0.65rem; font-size: 0.95rem; color: var(--ink); cursor: pointer; }
+.check input {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1.5px solid #2b2520;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.6);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.check input::after {
+  content: '';
+  width: 10px;
+  height: 6px;
+  border-left: 2px solid var(--gold-light);
+  border-bottom: 2px solid var(--gold-light);
+  transform: rotate(-45deg) translateY(-1px) scale(0);
+  transition: transform 0.15s var(--ease);
+}
+.check input:checked { background: var(--ink); border-color: var(--ink); }
+.check input:checked::after { transform: rotate(-45deg) translateY(-1px) scale(1); }
+.auth__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.93rem;
+  color: var(--gold-deep);
+  cursor: pointer;
+}
+.auth__link:hover { color: #6e5322; text-decoration: underline; text-underline-offset: 3px; }
+.auth__link--underline { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: rgba(138, 106, 50, 0.6); font-size: inherit; }
+.auth__note {
+  margin: -0.6rem 0 1.2rem;
+  padding: 0.7rem 1rem;
+  border-radius: 14px;
+  font-size: 0.86rem;
+  color: #5a4520;
+  background: rgba(211, 180, 122, 0.18);
+  border: 1px solid rgba(165, 138, 88, 0.3);
+}
+
+/* ---------------------------------------------------------------- Bouton « Se connecter » */
+.btn-auth {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  width: 100%;
+  height: 64px;
+  padding: 0 2rem;
+  border: 1px solid rgba(211, 180, 122, 0.55);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 1.12rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ivory);
+  background: linear-gradient(180deg, #2c221a 0%, #15100c 100%);
+  box-shadow: 0 14px 30px rgba(40, 28, 16, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease);
+}
+.btn-auth:hover { transform: translateY(-2px); box-shadow: 0 18px 38px rgba(40, 28, 16, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1); }
+.btn-auth:active { transform: translateY(0); }
+.btn-auth__arrow { width: 26px; height: 26px; fill: none; stroke: var(--gold-light); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.3s var(--ease); }
+.btn-auth:hover .btn-auth__arrow { transform: translateX(5px); }
+.btn-auth__brush {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 34%;
+  height: 100%;
+  fill: none;
+  stroke: var(--gold-light);
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.btn-auth__brush path:nth-child(1) { stroke-width: 2.2; }
+.btn-auth__brush path:nth-child(2) { stroke-width: 1.1; opacity: 0.7; }
+.btn-auth__brush path:nth-child(3) { stroke-width: 0.7; opacity: 0.5; }
+.btn-auth:hover .btn-auth__brush { animation: brushDrawIn 0.6s var(--ease) both; }
+@keyframes brushDrawIn { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* ---------------------------------------------------------------- Séparateur, Google, inscription */
+.divider { display: flex; align-items: center; gap: 1rem; margin: 1.5rem 0 1.2rem; color: #6b6258; font-size: 0.93rem; }
+.divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: rgba(165, 138, 88, 0.35); }
+.btn-google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  width: 100%;
+  height: 60px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 1.05rem;
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(250, 244, 233, 0.85));
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8), 0 6px 16px rgba(120, 95, 60, 0.08);
+  cursor: not-allowed;
+}
+.btn-google small { font-size: 0.66rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); }
+.auth__signup { margin: 1.5rem 0 0; text-align: center; font-size: 0.98rem; color: #4e4840; }
+.auth__signup .auth__link { color: var(--gold-deep); font-size: 0.98rem; margin-left: 0.3rem; }
+
+/* ---------------------------------------------------------------- Téléphone et tablette */
+@media (max-width: 899px) {
+  /* Téléphone : photo bord à bord jusqu'en haut (sous la barre d'état), formulaire pleine largeur jusqu'en bas */
+  body { background: #f2e8d7; }
+  .auth { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 0; min-height: 100vh; min-height: 100dvh; }
+  .auth__bg { position: relative; inset: auto; flex: none; height: clamp(190px, 31vh, 300px); }
+  .auth__shade, .auth__pitch { display: none; }
+  .auth__card {
+    flex: 1;
+    width: 100%;
+    margin: -46px 0 0;
+    padding: 2rem 1.5rem calc(1.8rem + env(safe-area-inset-bottom));
+    border-radius: 34px 34px 0 0;
+    box-shadow: 0 -18px 40px rgba(0, 0, 0, 0.28);
+  }
+  .auth__swash--top { top: -14px; right: 0; width: 120px; height: 170px; }
+  .auth__swash--bottom { right: 0; bottom: 0; width: 84px; height: 66px; }
+
+  /* Formulaire compact : tout tient dans l'écran du téléphone, du logo à « Créer un compte » */
+  .auth__card { padding: 1.2rem 1.35rem calc(0.9rem + env(safe-area-inset-bottom)); }
+  .auth__logo { width: 142px; }
+  .auth__rule { margin: 0.6rem auto 0.65rem; }
+  .auth__rule::after { width: 56px; height: 2px; }
+  .auth__eyebrow { font-size: 0.62rem; letter-spacing: 0.34em; margin-bottom: 0.15rem; }
+  .auth__title { font-size: 2.35rem; }
+  .auth__sub { font-size: 0.8rem; margin: 0.15rem 0 0.85rem; }
+  .field { margin-bottom: 0.6rem; }
+  .field__label { font-size: 0.8rem; margin-bottom: 0.25rem; gap: 0.45rem; }
+  .field svg { width: 17px; height: 17px; }
+  .field__control > svg { left: 1.05rem; }
+  .field__control input { height: 42px; font-size: 16px; padding: 0 3rem 0 2.9rem; }   /* 16 px : pas de zoom automatique sur iPhone */
+  .field__control input::placeholder { font-size: 0.85rem; }
+  .field__eye { width: 34px; height: 34px; right: 0.6rem; }
+  .auth__row { margin: 0.1rem 0 0.75rem; gap: 0.6rem; }
+  .check { gap: 0.5rem; }
+  .check input { width: 17px; height: 17px; }
+  .check, .auth__row .auth__link { font-size: 0.8rem; white-space: nowrap; }
+  .btn-auth { height: 46px; font-size: 0.98rem; }
+  .btn-auth__arrow { width: 22px; height: 22px; }
+  .divider { margin: 0.75rem 0 0.65rem; font-size: 0.76rem; }
+  .btn-google { height: 44px; font-size: 0.9rem; gap: 0.6rem; }
+  .btn-google svg { width: 19px; height: 19px; }
+  .auth__signup { margin-top: 0.8rem; font-size: 0.8rem; position: relative; z-index: 1; }
+  .auth__signup .auth__link { font-size: 0.82rem; }
+  .auth__note { font-size: 0.78rem; margin: -0.3rem 0 0.8rem; }
+}
+@media (max-width: 359px) {
+  .auth__row { flex-direction: column; align-items: flex-start; gap: 0.7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* Remplissage automatique du navigateur : garde le fond ivoire (au lieu du bleu par défaut) */
+.field__control input:-webkit-autofill,
+.field__control input:-webkit-autofill:hover,
+.field__control input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--ink);
+  -webkit-box-shadow: 0 0 0 40px #fbf6ec inset;
+  caret-color: var(--ink);
+  transition: background-color 9999s ease-out;
+}
+
+/* =====================================================================
+   Pages du compte : inscription, confirmation, mot de passe oublié / modifié
+   ===================================================================== */
+.auth__home { display: block; width: fit-content; margin: 0 auto; border-radius: 8px; }
+.auth__title--sm { font-size: clamp(2.4rem, 4.4vw, 3.3rem); }
+.auth__sub strong { color: var(--ink); font-weight: 600; word-break: break-word; }
+a.btn-auth { text-decoration: none; }
+
+.auth__success {
+  margin-bottom: 1.1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 14px;
+  font-size: 0.9rem;
+  background: #edf6ee;
+  border: 1px solid #bfdcc3;
+  color: #1f5a2b;
+}
+.alert__link { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.alert--list ul { margin: 0; padding-left: 1.1rem; }
+.validation-summary-valid { display: none; }
+
+/* Champ piège anti-robots : hors de l'écran, jamais visible ni atteignable au clavier */
+.auth__trap { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+
+/* Prénom + nom côte à côte */
+.field-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.9rem; }
+.field__control--plain input { padding: 0 1.4rem; }
+/* Liste déroulante (pays) : même pilule que les champs, flèche dorée */
+.field__control select {
+  width: 100%; height: 58px; padding: 0 3rem 0 1.4rem; font: inherit; font-size: 1rem; color: var(--ink);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='%23a58a58' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 1.2rem center / 18px,
+    linear-gradient(180deg, rgba(255, 255, 255, 0.75), rgba(250, 244, 233, 0.9));
+  border: 1px solid var(--line); border-radius: 999px; appearance: none; cursor: pointer;
+  box-shadow: inset 0 2px 4px rgba(120, 95, 60, 0.07), 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.field__control select:invalid { color: #8b8276; }
+.field__control select:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 4px rgba(165, 138, 88, 0.16); }
+.field__control input[aria-invalid='true'],
+.field__control .input-validation-error { border-color: #c9837a; }
+
+/* Règles du mot de passe, cochées pendant la saisie */
+.auth__rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  margin: -0.55rem 0 1.1rem;
+  padding: 0 0 0 1.2rem;
+  list-style: none;
+  font-size: 0.8rem;
+  color: #6b6258;
+}
+.auth__rules li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(165, 138, 88, 0.1);
+  transition: background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+.auth__rules li::before { content: '○'; font-size: 0.7rem; }
+.auth__rules li.is-ok { background: #e3f1e5; color: #1f5a2b; }
+.auth__rules li.is-ok::before { content: '✓'; font-weight: 700; }
+
+/* Case à cocher avec un texte sur plusieurs lignes (consentement) */
+.check--block { display: flex; align-items: flex-start; margin: 0.2rem 0 1.4rem; font-size: 0.9rem; line-height: 1.45; color: #3d3730; }
+.check--block input { flex: none; margin-top: 0.1rem; }
+
+.auth__legal { margin: 1rem 0 0; text-align: center; font-size: 0.8rem; line-height: 1.5; color: #6b6258; }
+.auth__legal a { color: var(--gold-deep); text-underline-offset: 3px; }
+
+@media (max-width: 899px) {
+  .auth__title--sm { font-size: 2rem; }
+  .field-pair { gap: 0 0.6rem; }
+  .field__control--plain input { padding: 0 1rem; }
+  .field__control select { height: 42px; font-size: 16px; padding: 0 2.6rem 0 1rem; }
+  .auth__rules { margin: -0.25rem 0 0.75rem; padding-left: 0.6rem; font-size: 0.72rem; gap: 0.3rem; }
+  .auth__rules li { padding: 0.12rem 0.5rem; }
+  .check--block { font-size: 0.8rem; margin: 0.1rem 0 0.85rem; white-space: normal; }
+  .auth__legal { font-size: 0.72rem; margin-top: 0.7rem; }
+  .auth__success { font-size: 0.8rem; padding: 0.6rem 0.85rem; }
+}
+
+/* Maintenance : formulaire réservé à l'équipe */
+.auth__badge {
+  display: block;
+  width: fit-content;
+  margin: 0 auto 0.6rem;
+  padding: 0.38rem 0.95rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.auth__badge--admin {
+  background: #9b2c22;
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(155, 44, 34, 0.28);
+}
+
+/* Inscription sur ordinateur : formulaire resserré pour tenir dans la hauteur de l'écran (sans réduire le texte) */
+@media (min-width: 900px) {
+  .auth__card--form { padding-top: clamp(1.4rem, 3vh, 2.25rem); padding-bottom: clamp(1.2rem, 2.6vh, 1.9rem); }
+  .auth__card--form .auth__logo { width: min(230px, 62%); }
+  .auth__card--form .auth__rule { margin: 0.85rem auto 1rem; }
+  .auth__card--form .auth__eyebrow { margin-bottom: 0.2rem; }
+  .auth__card--form .auth__title { font-size: clamp(2.4rem, 3.6vw, 3.1rem); }
+  .auth__card--form .auth__sub { margin: 0.35rem 0 1.15rem; font-size: 0.98rem; }
+  .auth__card--form .field { margin-bottom: 0.8rem; }
+  .auth__card--form .field__label { margin-bottom: 0.3rem; font-size: 0.94rem; }
+  .auth__card--form .field__control input { height: 50px; }
+  .auth__card--form .auth__rules { margin: -0.4rem 0 0.8rem; }
+  .auth__card--form .check--block { margin: 0 0 1rem; font-size: 0.87rem; line-height: 1.4; }
+  .auth__card--form .btn-auth { height: 56px; }
+  .auth__card--form .auth__legal { margin-top: 0.7rem; }
+}
+/* Écrans peu hauts (portables) : un cran de plus */
+@media (min-width: 900px) and (max-height: 860px) {
+  .auth__card--form .auth__logo { width: min(200px, 55%); }
+  .auth__card--form .auth__title { font-size: 2.3rem; }
+  .auth__card--form .auth__sub { margin-bottom: 0.9rem; }
+  .auth__card--form .field { margin-bottom: 0.65rem; }
+  .auth__card--form .field__control input { height: 46px; }
+  .auth__card--form .btn-auth { height: 52px; }
+}
+
+/* Règles du mot de passe : cachées tant que tout va bien, affichées en alerte (seulement celles qui manquent) sinon */
+.auth__rules.is-collapsed { display: none; }
+.auth__rules.is-alert li.is-ok { display: none; }
+.auth__rules.is-alert li { background: #fbeceb; color: #8a2a20; }
+.auth__rules.is-alert li::before { content: '×'; font-weight: 700; }
+.auth__card--form .auth__rules.is-alert { margin-top: -0.3rem; }
+
+/* ---------------------------------------------------------------- Arabe (lecture de droite à gauche)
+   La composition de la page reste celle du français (photo, carte à droite, accroche en bas à gauche) ;
+   seuls les textes et les champs se lisent de droite à gauche. */
+[dir='rtl'] .auth { direction: ltr; }
+[dir='rtl'] .auth__card, [dir='rtl'] .auth__pitch { direction: rtl; }
+[dir='rtl'] .auth__pitch { text-align: right; }

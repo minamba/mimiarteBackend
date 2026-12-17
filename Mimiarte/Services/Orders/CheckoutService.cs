@@ -1,0 +1,432 @@
+using System.Net.Mail;
+using Microsoft.Extensions.Options;
+using Mimiarte.Api.Request;
+using Mimiarte.Api.Utils;
+using Mimiarte.Domain.Models;
+using Mimiarte.Domain.Orders;
+using Mimiarte.Domain.Repositories;
+using Mimiarte.Domain.Site;
+
+namespace Mimiarte.Api.Services.Orders
+{
+    /// <summary>Résultat d'un passage de commande : où envoyer le client pour payer.</summary>
+    public record CheckoutResult(string Number, string Token, string RedirectUrl, string PaymentMode);
+
+    /// <summary>
+    /// Panier → commande → paiement. Le serveur recalcule TOUT (offre réelle, prix, disponibilité, pays de livraison)
+    /// et refuse quand le mode du site ne permet pas d'acheter. Les montants envoyés par le navigateur sont ignorés.
+    /// Paiement : Stripe Checkout si la clé est configurée ; sinon, en développement UNIQUEMENT, paiement de test simulé ;
+    /// sinon « Paiement indisponible ».
+    /// </summary>
+    public class CheckoutService
+    {
+        public const string ModeStripe = "stripe";
+        public const string ModeTest = "test";
+        public const string ModeUnavailable = "indisponible";
+
+        private readonly IOrderPricer _pricer;
+        private readonly IOrderRepository _orders;
+        private readonly ICustomerRepository _customers;
+        private readonly ISiteModeRepository _siteModes;
+        private readonly IPaymentGateway _payments;
+        private readonly OrderWorkflow _workflow;
+        private readonly SiteUrls _urls;
+        private readonly IOptionsSnapshot<OrderOptions> _options;
+        private readonly IWebHostEnvironment _env;
+        private readonly ILogger<CheckoutService> _logger;
+
+        private readonly Mimiarte.Api.Services.Translations.TranslationService? _translations;
+
+        public CheckoutService(IOrderPricer pricer, IOrderRepository orders, ICustomerRepository customers, ISiteModeRepository siteModes,
+            IPaymentGateway payments, OrderWorkflow workflow, SiteUrls urls, IOptionsSnapshot<OrderOptions> options,
+            IWebHostEnvironment env, ILogger<CheckoutService> logger,
+            Mimiarte.Api.Services.Translations.TranslationService? translations = null)
+        {
+            _translations = translations;   // titres traduits pour la page de paiement (facultatif pour les tests)
+            _pricer = pricer;
+            _orders = orders;
+            _customers = customers;
+            _siteModes = siteModes;
+            _payments = payments;
+            _workflow = workflow;
+            _urls = urls;
+            _options = options;
+            _env = env;
+            _logger = logger;
+        }
+
+        /// <summary>Titres des œuvres dans la langue de la commande (page de paiement) ; en cas de souci, le français.</summary>
+        private async Task<IReadOnlyDictionary<int, string>?> OrderWorkflowTitles(Order order)
+        {
+            if (_translations == null) return null;
+            try { return await _translations.ArtworkTitlesAsync(order.Items.Select(i => i.ArtworkId), order.Language); }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Titres traduits indisponibles pour {Number} : page de paiement avec les titres français.", order.Number);
+                return null;
+            }
+        }
+
+        /// <summary>Moyen de paiement disponible : Stripe, paiement de test (développement sans clé) ou aucun.</summary>
+        public string PaymentMode => _payments.IsConfigured ? ModeStripe : _env.IsDevelopment() ? ModeTest : ModeUnavailable;
+
+        private IReadOnlyList<string> Countries => _options.Value.ShippingCountries.Select(c => c.Trim().ToUpperInvariant()).ToList();
+
+        private static IReadOnlyList<CheckoutLine> ToLines(IEnumerable<CheckoutLineRequest> lines)
+            => lines.Select(l => new CheckoutLine(l.ArtworkId, l.Slug?.Trim(), l.Support?.Trim() ?? "", l.Size?.Trim() ?? "", l.Frame?.Trim() ?? "",
+                string.IsNullOrWhiteSpace(l.Mat) ? null : l.Mat.Trim(), l.Quantity)).ToList();
+
+        // ------------------------------------------------------------------ panier
+
+        /// <summary>Panier recalculé : prix réels, lignes indisponibles, total, mention TVA, possibilité de payer.</summary>
+        public async Task<object> QuoteAsync(CartQuoteRequest request)
+        {
+            var max = _options.Value.MaxQuantityPerLine;
+            var lines = ToLines(request.Lines.Take(_options.Value.MaxLines)).Select(l => l with { Quantity = Math.Clamp(l.Quantity, 1, max) }).ToList();
+            var priced = await _pricer.PriceAsync(lines);
+            var subtotal = priced.Where(p => p.Item != null).Sum(p => p.Item!.LineTotalCents);
+            var site = await _siteModes.GetCurrentAsync();
+            var mode = site?.Mode ?? SiteModes.Open;
+            var vatFranchise = await _pricer.VatFranchiseAsync();
+
+            return new
+            {
+                lines = priced.Select(p => new
+                {
+                    index = p.Index,
+                    available = p.Item != null,
+                    error = p.Error,
+                    artworkId = p.Item?.ArtworkId,
+                    slug = p.Item?.ArtworkSlug,
+                    title = p.Item?.ArtworkTitle,
+                    image = p.Item?.ArtworkImage,
+                    collection = p.Item?.CollectionName,
+                    sizeLabel = p.Item?.SizeLabel,
+                    finishLabel = p.Item?.FinishLabel,
+                    quantity = p.Item?.Quantity ?? lines[p.Index].Quantity,
+                    unitPrice = p.Item == null ? (decimal?)null : p.Item.UnitPriceCents / 100m,
+                    lineTotal = p.Item == null ? (decimal?)null : p.Item.LineTotalCents / 100m,
+                }),
+                subtotal = subtotal / 100m,
+                shipping = 0m,
+                total = subtotal / 100m,
+                currency = "EUR",
+                freeShipping = true,
+                vatFranchise,
+                vatNotice = vatFranchise ? OrderEmails.VatNotice : "Prix TTC",
+                canBuy = SiteModes.CanBuy(mode),
+                siteMode = mode,
+                siteMessage = site?.Message,
+                paymentMode = PaymentMode,
+                shippingCountries = Countries,
+                maxQuantity = max,
+            };
+        }
+
+        // ------------------------------------------------------------------ commande
+
+        public async Task<OperationResult<CheckoutResult>> CreateAsync(CheckoutRequest request, CustomerIdentity? identity)
+        {
+            // 1. La boutique accepte-t-elle les commandes ? (contrôle serveur, quel que soit l'affichage)
+            var site = await _siteModes.GetCurrentAsync();
+            if (!SiteModes.CanBuy(site?.Mode ?? SiteModes.Open))
+                return OperationResult<CheckoutResult>.Conflict(site?.Message is { Length: > 0 } m ? m : "Les commandes sont momentanément suspendues. Revenez très bientôt !");
+
+            var paymentMode = PaymentMode;
+            if (paymentMode == ModeUnavailable)
+                return OperationResult<CheckoutResult>.Conflict("Paiement indisponible pour le moment. Réessayez un peu plus tard.");
+
+            // 2. Coordonnées, puis adresses de livraison et de facturation (carnet du client connecté ou saisie)
+            Customer? customer = identity == null ? null : await _customers.SyncAsync(identity);
+            if (customer != null)
+            {
+                // Client connecté : ses coordonnées sont celles de son compte, non modifiables à la commande
+                // (il les change dans « Mes informations »). Ce qu'envoie le navigateur ne sert qu'à combler un vide.
+                if (!string.IsNullOrWhiteSpace(customer.Email)) request.Email = customer.Email;
+                if (!string.IsNullOrWhiteSpace(customer.FirstName)) request.FirstName = customer.FirstName;
+                if (!string.IsNullOrWhiteSpace(customer.LastName)) request.LastName = customer.LastName;
+                if (!string.IsNullOrWhiteSpace(customer.Phone)) request.Phone = customer.Phone;
+            }
+
+            var error = Validate(request);
+            if (error != null) return OperationResult<CheckoutResult>.Invalid(error);
+            // Client connecté : son pays est obligatoire pour commander (« Mes informations »), comme le téléphone.
+            if (customer != null && string.IsNullOrWhiteSpace(customer.ResidenceCountry))
+                return OperationResult<CheckoutResult>.Invalid("Indiquez votre pays dans « Mes informations » avant de commander.");
+            var addresses = await ResolveAddressesAsync(request, customer);
+            if (addresses.Error != null) return OperationResult<CheckoutResult>.Invalid(addresses.Error);
+            var shipping = addresses.Shipping!;
+            var billing = addresses.Billing!;
+
+            // 3. Panier recalculé par le serveur
+            if (request.Lines.Count == 0) return OperationResult<CheckoutResult>.Invalid("Votre panier est vide.");
+            if (request.Lines.Count > _options.Value.MaxLines) return OperationResult<CheckoutResult>.Invalid($"Un panier compte au plus {_options.Value.MaxLines} lignes.");
+            if (request.Lines.Any(l => l.Quantity < 1 || l.Quantity > _options.Value.MaxQuantityPerLine))
+                return OperationResult<CheckoutResult>.Invalid($"Quantité invalide (de 1 à {_options.Value.MaxQuantityPerLine} par œuvre).");
+            var priced = await _pricer.PriceAsync(ToLines(request.Lines));
+            var refused = priced.FirstOrDefault(p => p.Item == null);
+            if (refused != null)
+                return OperationResult<CheckoutResult>.Invalid($"Votre panier a changé : {refused.Error} Retournez au panier pour le mettre à jour.");
+
+            // 4. Client connecté (facultatif) : fiche et carnet complétés
+            if (customer != null && identity != null)
+            {
+                if (customer.FirstName == null || customer.LastName == null || customer.Phone == null)
+                {
+                    customer = await _customers.UpdateProfileAsync(identity.UserId, new Customer
+                    {
+                        FirstName = customer.FirstName ?? request.FirstName,
+                        LastName = customer.LastName ?? request.LastName,
+                        Phone = customer.Phone ?? Clean(request.Phone),
+                    }) ?? customer;
+                }
+                await SaveToAddressBookAsync(customer, request, addresses);
+            }
+
+            var items = priced.Select(p => p.Item!).ToList();
+            var subtotal = items.Sum(i => i.LineTotalCents);
+            var order = new Order
+            {
+                CustomerId = customer?.Id,
+                UserId = identity?.UserId,
+                Email = request.Email.Trim(),
+                FirstName = request.FirstName.Trim(),
+                LastName = request.LastName.Trim(),
+                Phone = Clean(request.Phone) ?? shipping.Phone,
+                Language = Mimiarte.Domain.Translations.SiteLanguages.Normalize(request.Language),
+                SubtotalCents = subtotal,
+                ShippingCents = 0,   // livraison offerte (son coût est compris dans le prix des œuvres)
+                TotalCents = subtotal,
+                Currency = "EUR",
+                VatFranchise = await _pricer.VatFranchiseAsync(),
+                OffersOptOut = request.RefuseOffers,
+                Status = OrderStatuses.PendingPayment,
+                TrackingToken = OrderNumbers.NewTrackingToken(),
+                PaymentMode = paymentMode == ModeStripe ? PaymentModes.Stripe : PaymentModes.Test,
+                CreatedAt = DateTime.UtcNow,
+                Items = items,
+            };
+            CopyAddresses(order, shipping, billing);
+            OrderWorkflow.Log(order, OrderStatuses.PendingPayment,
+                $"Commande créée ({(identity != null ? "client connecté" : "sans compte")}), en attente de paiement{(paymentMode == ModeTest ? " de TEST" : "")}.",
+                OrderAuthors.Customer);
+            order = await _orders.CreateAsync(order);
+            _logger.LogInformation("Commande {Number} créée ({Total} centimes, paiement {Mode}).", order.Number, order.TotalCents, paymentMode);
+
+            // 5. Paiement
+            // Adresses de retour dans la langue de la commande (/en/commande/merci…).
+            var siteRoot = order.Language == "fr" ? _urls.Site : $"{_urls.Site}/{order.Language}";
+            var thanks = $"{siteRoot}/commande/merci?commande={order.Number}&jeton={order.TrackingToken}";
+            if (paymentMode == ModeTest)
+            {
+                var url = $"{siteRoot}/commande/paiement-test?commande={order.Number}&jeton={order.TrackingToken}";
+                return OperationResult<CheckoutResult>.Ok(new CheckoutResult(order.Number, order.TrackingToken, url, ModeTest));
+            }
+
+            try
+            {
+                var titles = await OrderWorkflowTitles(order);
+                var session = await _payments.CreateSessionAsync(order, thanks,
+                    $"{siteRoot}/commande/annulee?commande={order.Number}&jeton={order.TrackingToken}", _urls.Api, titles);
+                order.StripeSessionId = session.Id;
+                OrderWorkflow.Log(order, null, "Page de paiement Stripe ouverte.", OrderAuthors.System);
+                await _orders.UpdateAsync(order);
+                return OperationResult<CheckoutResult>.Ok(new CheckoutResult(order.Number, order.TrackingToken, session.Url, ModeStripe));
+            }
+            catch (PaymentException ex)
+            {
+                order.Status = OrderStatuses.Cancelled;
+                order.CancelledAt = DateTime.UtcNow;
+                OrderWorkflow.Log(order, OrderStatuses.Cancelled, $"Paiement impossible à préparer : {ex.Message}", OrderAuthors.System);
+                await _orders.UpdateAsync(order);
+                return OperationResult<CheckoutResult>.Conflict(ex.Message);
+            }
+        }
+
+        /// <summary>Paiement de test (développement uniquement, et seulement pour une commande créée en mode test).</summary>
+        public async Task<OperationResult<Order>> TestPaymentAsync(TestPaymentRequest request)
+        {
+            if (!_env.IsDevelopment()) return OperationResult<Order>.NotFound("Introuvable.");
+            var order = await _orders.GetByTrackingTokenAsync(request.Token);
+            if (order == null || !string.Equals(order.Number, request.Number?.Trim(), StringComparison.OrdinalIgnoreCase))
+                return OperationResult<Order>.NotFound("Commande introuvable.");
+            if (order.PaymentMode != PaymentModes.Test)
+                return OperationResult<Order>.Invalid("Cette commande se paie avec Stripe.");
+            if (order.Status != OrderStatuses.PendingPayment)
+                return OperationResult<Order>.Ok(order);
+
+            if (request.Success)
+            {
+                await _workflow.ConfirmPaymentAsync(order, $"test_{Guid.NewGuid():N}", OrderAuthors.Customer);
+            }
+            else
+            {
+                order.Status = OrderStatuses.Cancelled;
+                order.CancelledAt = DateTime.UtcNow;
+                OrderWorkflow.Log(order, OrderStatuses.Cancelled, "Paiement de test abandonné par le client.", OrderAuthors.Customer);
+                await _orders.UpdateAsync(order);
+            }
+            return OperationResult<Order>.Ok((await _orders.GetByIdAsync(order.Id))!);
+        }
+
+        private static string? Validate(CheckoutRequest r)
+        {
+            if (!r.AcceptTerms) return "Merci d’accepter les conditions générales de vente.";
+            if (string.IsNullOrWhiteSpace(r.FirstName) || string.IsNullOrWhiteSpace(r.LastName)) return "Indiquez votre prénom et votre nom.";
+            if (r.FirstName.Length > 100 || r.LastName.Length > 100) return "Prénom ou nom trop long.";
+            if (string.IsNullOrWhiteSpace(r.Email) || r.Email.Length > 256 || !MailAddress.TryCreate(r.Email.Trim(), out var mail) || mail.Address != r.Email.Trim() || !mail.Host.Contains('.'))
+                return "Adresse e-mail invalide.";
+            // Téléphone obligatoire : le transporteur prévient ou appelle le client (colis volumineux et fragiles).
+            if (string.IsNullOrWhiteSpace(r.Phone)) return "Indiquez votre numéro de téléphone : il sert uniquement au livreur.";
+            if (!IsValidPhone(r.Phone)) return "Numéro de téléphone invalide.";
+            return null;
+        }
+
+        /// <summary>
+        /// Numéro plausible : chiffres, espaces, points, tirets, parenthèses et un « + » initial ; 9 à 15 chiffres
+        /// (06 12 34 56 78, +33 6 12 34 56 78, 0032 2 123 45 67…). Mêmes règles que le site (checkoutRules.js).
+        /// </summary>
+        public static bool IsValidPhone(string? phone)
+        {
+            if (string.IsNullOrWhiteSpace(phone)) return false;
+            var p = phone.Trim();
+            if (p.Length > 30) return false;
+            if (p.StartsWith('+')) p = p[1..];
+            if (p.Any(c => !char.IsAsciiDigit(c) && c is not (' ' or '.' or '-' or '(' or ')'))) return false;
+            var digits = p.Count(char.IsAsciiDigit);
+            return digits is >= 9 and <= 15;
+        }
+
+        /// <summary>Adresses retenues pour la commande, et d'où elles viennent (pour les enregistrer dans le carnet).</summary>
+        public sealed record CheckoutAddresses(CustomerAddress? Shipping, CustomerAddress? Billing, bool ShippingTyped, bool BillingTyped, string? Error)
+        {
+            public static CheckoutAddresses Fail(string error) => new(null, null, false, false, error);
+        }
+
+        /// <summary>
+        /// Livraison : adresse du carnet (elle doit appartenir au client connecté) ou adresse saisie, validée, dans un pays livré.
+        /// Facturation : identique à la livraison, celle du compte, ou saisie (tout pays connu).
+        /// </summary>
+        public async Task<CheckoutAddresses> ResolveAddressesAsync(CheckoutRequest r, Customer? customer)
+        {
+            CustomerAddress shipping;
+            var shippingTyped = false;
+            if (r.ShippingAddressId is int addressId)
+            {
+                if (customer == null) return CheckoutAddresses.Fail("Connectez-vous pour utiliser une adresse de votre carnet.");
+                var saved = await _customers.GetShippingAddressAsync(customer.Id, addressId);
+                // Adresse inconnue OU appartenant à un autre client : même réponse, rien n'est révélé.
+                if (saved == null) return CheckoutAddresses.Fail("Cette adresse de livraison n’est pas dans votre carnet. Choisissez-en une autre.");
+                shipping = saved;
+            }
+            else
+            {
+                shipping = r.ShippingAddress?.ToModel(AddressKinds.Shipping) ?? new CustomerAddress
+                {
+                    Kind = AddressKinds.Shipping,
+                    Line1 = r.AddressLine1,
+                    Line2 = r.AddressLine2,
+                    PostalCode = r.PostalCode,
+                    City = r.City,
+                    Country = r.Country,
+                };
+                WithContactName(shipping, r);
+                if (AddressRules.Normalize(shipping) is { } error) return CheckoutAddresses.Fail("Adresse de livraison : " + Lower(error));
+                shippingTyped = true;
+            }
+
+            if (!Countries.Contains(shipping.Country))
+                return CheckoutAddresses.Fail($"Nous ne livrons pas encore en {AddressRules.CountryName(shipping.Country)} ({shipping.Country}). Choisissez une adresse de livraison en {string.Join(", ", Countries.Select(AddressRules.CountryName))}.");
+
+            CustomerAddress billing;
+            var billingTyped = false;
+            if (r.BillingSameAsShipping)
+            {
+                billing = shipping;
+            }
+            else if (r.UseAccountBilling)
+            {
+                if (customer == null) return CheckoutAddresses.Fail("Connectez-vous pour utiliser l’adresse de facturation de votre compte.");
+                var book = await _customers.GetAddressBookAsync(customer.Id);
+                billing = book?.EffectiveBilling ?? shipping;
+            }
+            else
+            {
+                if (r.BillingAddress == null) return CheckoutAddresses.Fail("Indiquez l’adresse de facturation, ou cochez « identique à l’adresse de livraison ».");
+                billing = r.BillingAddress.ToModel(AddressKinds.Billing);
+                WithContactName(billing, r);
+                if (AddressRules.Normalize(billing) is { } error) return CheckoutAddresses.Fail("Adresse de facturation : " + Lower(error));
+                billingTyped = true;
+            }
+
+            return new CheckoutAddresses(shipping, billing, shippingTyped, billingTyped, null);
+        }
+
+        /// <summary>
+        /// Client connecté : l'adresse de livraison saisie rejoint son carnet s'il le demande, ou d'office si le carnet est vide
+        /// (elle devient alors sa favorite) ; l'adresse de facturation saisie remplace celle du compte s'il le demande.
+        /// Un carnet plein n'empêche jamais de commander.
+        /// </summary>
+        private async Task SaveToAddressBookAsync(Customer customer, CheckoutRequest r, CheckoutAddresses a)
+        {
+            try
+            {
+                if (a.ShippingTyped)
+                {
+                    var book = await _customers.GetAddressBookAsync(customer.Id);
+                    var empty = book == null || book.Shipping.Count == 0;
+                    if (r.SaveShippingAddress || empty)
+                    {
+                        var saved = await _customers.AddShippingAddressAsync(customer.Id, Copy(a.Shipping!, AddressKinds.Shipping), makeDefault: empty);
+                        if (saved.Error != null) _logger.LogInformation("Adresse non ajoutée au carnet du client {CustomerId} : {Error}", customer.Id, saved.Error);
+                    }
+                }
+                if (a.BillingTyped && r.SaveBillingAddress)
+                    await _customers.SetBillingAddressAsync(customer.Id, Copy(a.Billing!, AddressKinds.Billing), sameAsShipping: false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Carnet d'adresses du client {CustomerId} non mis à jour (la commande continue).", customer.Id);
+            }
+        }
+
+        /// <summary>Recopie les deux adresses dans la commande : elles ne changeront plus, même si le carnet change.</summary>
+        public static void CopyAddresses(Order order, CustomerAddress shipping, CustomerAddress billing)
+        {
+            order.AddressLine1 = shipping.Line1;
+            order.AddressLine2 = shipping.Line2;
+            order.PostalCode = shipping.PostalCode;
+            order.City = shipping.City;
+            order.Country = shipping.Country;
+            order.ShippingFirstName = shipping.FirstName;
+            order.ShippingLastName = shipping.LastName;
+            order.ShippingCompany = shipping.Company;
+
+            order.BillingFirstName = billing.FirstName;
+            order.BillingLastName = billing.LastName;
+            order.BillingCompany = billing.Company;
+            order.BillingAddressLine1 = billing.Line1;
+            order.BillingAddressLine2 = billing.Line2;
+            order.BillingPostalCode = billing.PostalCode;
+            order.BillingCity = billing.City;
+            order.BillingCountry = billing.Country;
+        }
+
+        private static void WithContactName(CustomerAddress a, CheckoutRequest r)
+        {
+            if (!string.IsNullOrWhiteSpace(a.LastName)) return;
+            a.FirstName = r.FirstName;
+            a.LastName = r.LastName;
+        }
+
+        private static CustomerAddress Copy(CustomerAddress a, string kind) => new()
+        {
+            Kind = kind, Label = a.Label, FirstName = a.FirstName, LastName = a.LastName, Company = a.Company, Line1 = a.Line1, Line2 = a.Line2,
+            PostalCode = a.PostalCode, City = a.City, Country = a.Country, Phone = a.Phone,
+        };
+
+        private static string Lower(string message) => message.Length == 0 ? message : char.ToLowerInvariant(message[0]) + message[1..];
+
+        private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    }
+}

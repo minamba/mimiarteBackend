@@ -1,0 +1,19 @@
+@* Haut de la carte : coups de pinceau dorés dans les angles, logo (lien vers le site) et filet doré *@
+@model Mimiarte.IdentityServer.Pages.Account.AuthPageModel
+<svg class="auth__swash auth__swash--top" viewBox="0 0 220 300" aria-hidden="true">
+    <path d="M30 6C110 18 182 70 210 160" />
+    <path d="M58 4C130 22 190 80 214 190" />
+    <path d="M88 2C150 24 198 96 216 230" />
+    <path d="M14 14C90 30 160 90 196 200" />
+    <path d="M120 3C170 30 206 110 218 270" />
+</svg>
+<svg class="auth__swash auth__swash--bottom" viewBox="0 0 200 160" aria-hidden="true">
+    <path d="M6 154C80 140 150 96 196 20" />
+    <path d="M40 158C110 136 170 90 198 46" />
+    <path d="M80 158C140 132 184 96 199 74" />
+</svg>
+
+<a href="@Model.Front("/")" class="auth__home" aria-label="@Model.T("Retour au site Mimiarte")">
+    <img src="~/img/logo-sombre.png" alt="Mimiarte" class="auth__logo" width="900" height="156" />
+</a>
+<span class="auth__rule" aria-hidden="true"></span>

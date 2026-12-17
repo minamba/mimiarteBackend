@@ -1,0 +1,6 @@
+@Mimiarte.IdentityServer_HostAddress = http://localhost:5237
+
+GET {{Mimiarte.IdentityServer_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

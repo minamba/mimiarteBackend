@@ -1,0 +1,21 @@
+@model Mimiarte.IdentityServer.Pages.Account.AuthPageModel
+@{
+    var bg = Model.Background;
+}
+@* Fond : image choisie dans l'admin, avec son cadrage ordinateur / téléphone (même calcul que le site) *@
+<div class="auth__bg framed" id="auth-bg" style="@bg.CssVars">
+    <div class="framed__inner">
+        <img src="@bg.Url" alt="@bg.Alt" class="framed__img" id="auth-bg-img" fetchpriority="high" decoding="async" />
+    </div>
+</div>
+<div class="auth__shade" aria-hidden="true"></div>
+
+@* Accroche de la marque (grand écran) *@
+<div class="auth__pitch" aria-hidden="true">
+    <p class="auth__pitch-eyebrow">@Model.T("Galerie d’art contemporain")</p>
+    <p class="auth__pitch-title">@Model.T("L’art d’exception")<br />@Model.T("pour des intérieurs")<br /><em>@Model.T("uniques.")</em></p>
+    <svg class="auth__pitch-brush" viewBox="0 0 220 24" preserveAspectRatio="none">
+        <path d="M2 16C40 10 90 8 140 11S200 18 218 10" />
+        <path d="M18 20C60 15 110 14 160 16" />
+    </svg>
+</div>

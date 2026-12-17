@@ -1,0 +1,18 @@
+namespace Mimiarte.Dal.Entities
+{
+    public partial class Collection
+    {
+        public int Id { get; set; }
+        public string? Slug { get; set; }
+        public string? Name { get; set; }
+        public string? Description { get; set; }
+        public int? SortOrder { get; set; }
+        public string? CoverImagePath { get; set; }   // URL publique de l'image de couverture (/media/...)
+        public string? CoverAlt { get; set; }         // texte alternatif
+        public string? CoverFraming { get; set; }     // cadrage JSON (desktop / mobile)
+        public DateTime? CreatedAt { get; set; }
+
+        public virtual ICollection<Theme> Themes { get; set; } = new List<Theme>();
+        public virtual ICollection<Artwork> Artworks { get; set; } = new List<Artwork>();
+    }
+}

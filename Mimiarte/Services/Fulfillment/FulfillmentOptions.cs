@@ -1,0 +1,55 @@
+namespace Mimiarte.Api.Services.Fulfillment
+{
+    /// <summary>
+    /// Section « Fulfillment » de la configuration.
+    /// Provider : fournisseur des NOUVELLES commandes (« printumo », « manual »…). Les commandes déjà passées
+    /// restent suivies chez le fournisseur enregistré sur elles. La valeur est relue à chaud (sans redémarrage).
+    /// </summary>
+    public class FulfillmentOptions
+    {
+        public const string Section = "Fulfillment";
+
+        public string Provider { get; set; } = ManualFulfillmentProvider.ProviderName;
+
+        public PrintumoOptions Printumo { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Printumo : adresse de l'API, clé (secret) et correspondance entre NOS codes produits et leur catalogue.
+    /// Chez Printumo, un même format n'a pas le même identifiant selon le type d'impression
+    /// (40×30 = 63 en papier, 23 en toile) : formats, cadres et passe-partout sont donc décrits PAR SUPPORT.
+    /// </summary>
+    public class PrintumoOptions
+    {
+        public string BaseUrl { get; set; } = "https://printumo.com/api/v1";
+
+        public string? ApiKey { get; set; }
+
+        /// <summary>
+        /// Clé qui signe les webhooks. Printumo (support, 2026-12-16) : c'est la PLUS ANCIENNE clé LIVE du compte, jamais
+        /// une clé sandbox. À renseigner si elle diffère de ApiKey (repli : ApiKey). Secret : hors des fichiers en production.
+        /// </summary>
+        public string? WebhookKey { get; set; }
+
+        /// <summary>Nos supports (« papier », « toile »…) → leur description chez Printumo.</summary>
+        public Dictionary<string, PrintumoSupport> Supports { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public class PrintumoSupport
+    {
+        public int PrintTypeId { get; set; }
+        public int MarketId { get; set; }
+
+        /// <summary>Export CSV public des tarifs de ce support ({country} = code pays, ex. FR).</summary>
+        public string? PriceCsvUrl { get; set; }
+
+        /// <summary>Nos formats (« 40x30 », « 70x50 », grand côté en premier, en cm) → size_id.</summary>
+        public Dictionary<string, int> Sizes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Nos cadres (« aucun », « noir »…) → framing_id.</summary>
+        public Dictionary<string, int> Frames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Nos passe-partout (« aucun », « blanc »…) → passepartout_id (vide si le support n'en a pas).</summary>
+        public Dictionary<string, int> Mats { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+}

@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>mimiarte-api-secrets</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Anthropic" Version="13.21.0" />
+    <PackageReference Include="AutoMapper" Version="16.*" />
+    <PackageReference Include="MailKit" Version="4.*" />
+    <PackageReference Include="MaxMind.Db" Version="5.3.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.*">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="OpenIddict.Validation.AspNetCore" Version="7.10.1" />
+    <PackageReference Include="OpenIddict.Validation.SystemNetHttp" Version="7.10.1" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="Stripe.net" Version="52.2.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
+    <PackageReference Include="Swashbuckle.AspNetCore.Annotations" Version="6.6.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Images des données de démonstration (copiées dans le stockage au premier démarrage en développement) -->
+    <None Update="DemoData\**\*.webp" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Règles d'accès à l'admin partagées avec le serveur d'identité (droits, rôles système, protections, bannissement) -->
+    <Compile Include="..\Shared\AdminAccess.cs" Link="Shared\AdminAccess.cs" />
+    <Compile Include="..\Shared\Telegram\*.cs" Link="Shared\Telegram\%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Countries.cs" Link="Shared\Countries.cs" />
+    <Compile Include="..\Shared\I18n\*.cs" Link="Shared\I18n\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Shared\Locales\*.json" LogicalName="Mimiarte.Locales.%(Filename).json" Link="Shared\Locales\%(Filename)%(Extension)" />
+    <!-- Mise en page commune des e-mails (gabarit + logos), partagée avec le serveur d'identité -->
+    <Compile Include="..\Shared\Emails\*.cs" Link="Shared\Emails\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Shared\Emails\Assets\*.png" LogicalName="Mimiarte.Emails.%(Filename)%(Extension)" Link="Shared\Emails\Assets\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mimiarte.Dal\Mimiarte.Dal.csproj" />
+    <ProjectReference Include="..\Mimiarte.Domain\Mimiarte.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,68 @@
+@page
+@model Mimiarte.IdentityServer.Pages.Account.ExternalLoginModel
+@{
+    ViewData["Title"] = Model.T("Finaliser votre inscription");
+}
+
+<partial name="_AuthBackdrop" model="Model" />
+
+<form method="post" asp-page-handler="Complete" class="auth__card auth__card--form" novalidate>
+    <partial name="_AuthCardDecor" model="Model" />
+    <input type="hidden" asp-for="ReturnUrl" />
+    <p class="auth__eyebrow">@Model.T("Inscription avec Google")</p>
+    <h1 class="auth__title auth__title--sm">@Model.T("Encore un détail.")</h1>
+    <p class="auth__sub">@FormText.Rich(Model.T("Votre compte sera créé avec l’adresse {email}."), ("email", $"<strong>{FormText.Enc(Model.Email)}</strong>"))</p>
+
+    @if (Model.ErrorMessage != null)
+    {
+        <div class="alert" role="alert">@Model.ErrorMessage</div>
+    }
+    <div asp-validation-summary="ModelOnly" class="alert alert--list" role="alert"></div>
+
+    <div class="field-pair">
+        <div class="field">
+            <label for="Input_FirstName" class="field__label">@Model.T("Prénom")</label>
+            <div class="field__control field__control--plain">
+                <input asp-for="Input.FirstName" autocomplete="given-name" placeholder="@Model.T("Votre prénom")" maxlength="100" required />
+            </div>
+            <span asp-validation-for="Input.FirstName" class="field__error"></span>
+        </div>
+        <div class="field">
+            <label for="Input_LastName" class="field__label">@Model.T("Nom")</label>
+            <div class="field__control field__control--plain">
+                <input asp-for="Input.LastName" autocomplete="family-name" placeholder="@Model.T("Votre nom")" maxlength="100" required />
+            </div>
+            <span asp-validation-for="Input.LastName" class="field__error"></span>
+        </div>
+    </div>
+
+    <div class="field">
+        <label for="Input_Country" class="field__label">@Model.T("Pays")</label>
+        <div class="field__control field__control--plain">
+            <select asp-for="Input.Country" autocomplete="country" required>
+                <option value="">@Model.T("Choisissez votre pays")</option>
+                @foreach (var c in Mimiarte.IdentityServer.Pages.Account.Countries.All)
+                {
+                    <option value="@c.Code">@Model.T(c.Name)</option>
+                }
+            </select>
+        </div>
+        <span asp-validation-for="Input.Country" class="field__error"></span>
+    </div>
+
+    <label class="check check--block">
+        <input asp-for="Input.OffersEmail" type="checkbox" />
+        <span>@Model.T("Je souhaite recevoir par e-mail les nouvelles collections et les offres de Mimiarte. Désinscription possible à tout moment.")</span>
+    </label>
+
+    <button type="submit" class="btn-auth">
+        <span>@Model.T("Créer mon compte")</span>
+        <svg class="btn-auth__arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17" /><path d="m14 6 6 6-6 6" /></svg>
+    </button>
+
+    <p class="auth__legal">
+        @FormText.Rich(Model.T("En créant un compte, vous acceptez nos {cgv} et notre {confidentialite}."),
+            ("cgv", $"<a href=\"{FormText.Enc(Model.Front("/legal/cgv"))}\" target=\"_blank\" rel=\"noopener\">{FormText.Enc(Model.T("conditions générales de vente"))}</a>"),
+            ("confidentialite", $"<a href=\"{FormText.Enc(Model.Front("/legal/confidentialite"))}\" target=\"_blank\" rel=\"noopener\">{FormText.Enc(Model.T("politique de confidentialité"))}</a>"))
+    </p>
+</form>

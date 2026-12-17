@@ -1,0 +1,110 @@
+namespace Mimiarte.Api.Services
+{
+    public interface IFileStorageService
+    {
+        /// <summary>
+        /// Vérifie et enregistre une image dans le dossier public (hors de l'Api).
+        /// Retourne l'URL publique (ex. /media/home/abc.webp) ou lève ImageValidationException.
+        /// </summary>
+        Task<string> SaveImageAsync(IFormFile file, string folder);
+
+        /// <summary>Supprime un fichier précédemment enregistré (ignore les chemins inconnus).</summary>
+        void DeleteImage(string? publicUrl);
+
+        /// <summary>Lit une image enregistrée (null si le chemin est inconnu ou le fichier absent).</summary>
+        Task<byte[]?> ReadImageAsync(string? publicUrl, CancellationToken ct = default);
+    }
+
+    public class ImageValidationException : Exception
+    {
+        public ImageValidationException(string message) : base(message) { }
+    }
+
+    public class FileStorageService : IFileStorageService
+    {
+        public const long MaxImageBytes = 10 * 1024 * 1024;   // 10 Mo
+
+        private readonly string _publicPath;
+        private readonly string _requestPath;
+        private readonly ILogger<FileStorageService> _logger;
+
+        public FileStorageService(IConfiguration config, ILogger<FileStorageService> logger)
+        {
+            _publicPath = config["Storage:PublicPath"]
+                ?? throw new InvalidOperationException("Storage:PublicPath manquant.");
+            _requestPath = (config["Storage:PublicRequestPath"] ?? "/media").TrimEnd('/');
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        }
+
+        public async Task<string> SaveImageAsync(IFormFile file, string folder)
+        {
+            if (file == null || file.Length == 0)
+                throw new ImageValidationException("Aucune image reçue.");
+            if (file.Length > MaxImageBytes)
+                throw new ImageValidationException("L'image dépasse 10 Mo.");
+
+            // Le type est déterminé par le contenu réel du fichier, jamais par son nom ou son Content-Type.
+            var header = new byte[12];
+            await using (var probe = file.OpenReadStream())
+            {
+                var read = await probe.ReadAsync(header.AsMemory(0, header.Length));
+                if (read < header.Length) throw new ImageValidationException("Fichier image invalide.");
+            }
+            var extension = DetectImageExtension(header)
+                ?? throw new ImageValidationException("Format non pris en charge. Utilisez une image JPEG, PNG ou WebP.");
+
+            var safeFolder = new string(folder.Where(c => char.IsLetterOrDigit(c) || c == '-').ToArray());
+            var directory = Path.Combine(_publicPath, safeFolder);
+            Directory.CreateDirectory(directory);
+
+            var fileName = $"{Guid.NewGuid():N}{extension}";
+            var fullPath = Path.Combine(directory, fileName);
+            await using (var output = File.Create(fullPath))
+            await using (var input = file.OpenReadStream())
+            {
+                await input.CopyToAsync(output);
+            }
+
+            _logger.LogInformation("Image enregistrée : {Folder}/{File} ({Size} octets).", safeFolder, fileName, file.Length);
+            return $"{_requestPath}/{safeFolder}/{fileName}";
+        }
+
+        public async Task<byte[]?> ReadImageAsync(string? publicUrl, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(publicUrl) || !publicUrl.StartsWith(_requestPath + "/")) return null;
+            var relative = publicUrl[(_requestPath.Length + 1)..].Split('?')[0].Replace('/', Path.DirectorySeparatorChar);
+            var fullPath = Path.GetFullPath(Path.Combine(_publicPath, relative));
+            if (!fullPath.StartsWith(Path.GetFullPath(_publicPath), StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath)) return null;
+            return await File.ReadAllBytesAsync(fullPath, ct);
+        }
+
+        public void DeleteImage(string? publicUrl)
+        {
+            if (string.IsNullOrWhiteSpace(publicUrl) || !publicUrl.StartsWith(_requestPath + "/")) return;
+
+            var relative = publicUrl[(_requestPath.Length + 1)..].Replace('/', Path.DirectorySeparatorChar);
+            var fullPath = Path.GetFullPath(Path.Combine(_publicPath, relative));
+
+            // Sécurité : on ne supprime jamais en dehors du dossier public.
+            if (!fullPath.StartsWith(Path.GetFullPath(_publicPath), StringComparison.OrdinalIgnoreCase)) return;
+
+            try
+            {
+                if (File.Exists(fullPath)) File.Delete(fullPath);
+            }
+            catch (IOException ex)
+            {
+                _logger.LogWarning(ex, "Suppression impossible de l'ancienne image {Path}.", publicUrl);
+            }
+        }
+
+        private static string? DetectImageExtension(byte[] h)
+        {
+            if (h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF) return ".jpg";
+            if (h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47) return ".png";
+            if (h[0] == 0x52 && h[1] == 0x49 && h[2] == 0x46 && h[3] == 0x46 &&            // RIFF
+                h[8] == 0x57 && h[9] == 0x45 && h[10] == 0x42 && h[11] == 0x50) return ".webp"; // WEBP
+            return null;
+        }
+    }
+}

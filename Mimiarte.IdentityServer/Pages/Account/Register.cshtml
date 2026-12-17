@@ -1,0 +1,123 @@
+@page
+@model Mimiarte.IdentityServer.Pages.Account.RegisterModel
+@{
+    ViewData["Title"] = Model.T("Créer un compte");
+    var pwd = new ViewDataDictionary(ViewData)
+    {
+        ["Id"] = "Input_Password", ["Name"] = "Input.Password", ["Label"] = Model.T("Mot de passe"),
+        ["Placeholder"] = Model.T("Choisissez un mot de passe"), ["Autocomplete"] = "new-password", ["Describedby"] = "pwd-rules",
+    };
+}
+
+<partial name="_AuthBackdrop" model="Model" />
+
+<form method="post" class="auth__card auth__card--form" novalidate>
+    <partial name="_AuthCardDecor" model="Model" />
+    <p class="auth__eyebrow">@Model.T("Nouveau client")</p>
+    <h1 class="auth__title auth__title--sm">@Model.T("Créer un compte.")</h1>
+    <p class="auth__sub">@Model.T("Suivez vos commandes et retrouvez vos œuvres favorites.")</p>
+
+    @if (Model.EmailTaken)
+    {
+        <div class="alert" role="alert">
+            @FormText.Rich(Model.T("Un compte existe déjà avec cette adresse. {connexion} ou {reinitialiser}."),
+                ("connexion", $"<a href=\"{FormText.Enc(Url.Page("/Account/Login", new { returnUrl = Model.ReturnUrl, email = Model.Input.Email }))}\" class=\"alert__link\">{FormText.Enc(Model.T("Se connecter"))}</a>"),
+                ("reinitialiser", $"<a href=\"{FormText.Enc(Url.Page("/Account/ForgotPassword", new { returnUrl = Model.ReturnUrl, email = Model.Input.Email }))}\" class=\"alert__link\">{FormText.Enc(Model.T("réinitialiser le mot de passe"))}</a>"))
+        </div>
+    }
+    <div asp-validation-summary="ModelOnly" class="alert alert--list" role="alert"></div>
+
+    @* Site en maintenance : inscriptions fermées, le formulaire n'est pas affiché *@
+    @if (!Model.RegistrationClosed)
+    {
+
+    <input type="hidden" asp-for="ReturnUrl" />
+
+    @* Champ piège : invisible pour les humains, rempli par les robots *@
+    <div class="auth__trap" aria-hidden="true">
+        <label for="Input_Website">@Model.T("Site web")</label>
+        <input asp-for="Input.Website" tabindex="-1" autocomplete="off" />
+    </div>
+
+    <div class="field-pair">
+        <div class="field">
+            <label for="Input_FirstName" class="field__label">@Model.T("Prénom")</label>
+            <div class="field__control field__control--plain">
+                <input asp-for="Input.FirstName" autocomplete="given-name" placeholder="@Model.T("Votre prénom")" maxlength="100" required autofocus />
+            </div>
+            <span asp-validation-for="Input.FirstName" class="field__error"></span>
+        </div>
+        <div class="field">
+            <label for="Input_LastName" class="field__label">@Model.T("Nom")</label>
+            <div class="field__control field__control--plain">
+                <input asp-for="Input.LastName" autocomplete="family-name" placeholder="@Model.T("Votre nom")" maxlength="100" required />
+            </div>
+            <span asp-validation-for="Input.LastName" class="field__error"></span>
+        </div>
+    </div>
+
+    <div class="field">
+        <label for="Input_Email" class="field__label">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2" /><path d="m3.5 7 8.5 6.5L20.5 7" /></svg>
+            @Model.T("Adresse e-mail")
+        </label>
+        <div class="field__control">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2" /><path d="m3.5 7 8.5 6.5L20.5 7" /></svg>
+            <input asp-for="Input.Email" type="email" autocomplete="email" placeholder="@Model.T("Votre adresse e-mail")" maxlength="256" required />
+        </div>
+        <span asp-validation-for="Input.Email" class="field__error"></span>
+    </div>
+
+    <div class="field">
+        <label for="Input_Country" class="field__label">@Model.T("Pays")</label>
+        <div class="field__control field__control--plain">
+            <select asp-for="Input.Country" autocomplete="country" required>
+                <option value="">@Model.T("Choisissez votre pays")</option>
+                @foreach (var c in Mimiarte.IdentityServer.Pages.Account.Countries.All)
+                {
+                    <option value="@c.Code">@Model.T(c.Name)</option>
+                }
+            </select>
+        </div>
+        <span asp-validation-for="Input.Country" class="field__error"></span>
+    </div>
+
+    <partial name="_PasswordInput" view-data="pwd" />
+    <ul class="auth__rules" id="pwd-rules" data-password-rules="Input_Password">
+        <li data-rule="length">@Model.T("12 caractères minimum")</li>
+        <li data-rule="digit">@Model.T("un chiffre")</li>
+        <li data-rule="lower">@Model.T("une minuscule")</li>
+        <li data-rule="special">@Model.T("un caractère spécial")</li>
+    </ul>
+
+    <label class="check check--block">
+        <input asp-for="Input.OffersEmail" type="checkbox" />
+        <span>@Model.T("Je souhaite recevoir par e-mail les nouvelles collections et les offres de Mimiarte. Désinscription possible à tout moment.")</span>
+    </label>
+
+    <button type="submit" class="btn-auth">
+        <span>@Model.T("Créer mon compte")</span>
+        <svg class="btn-auth__arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17" /><path d="m14 6 6 6-6 6" /></svg>
+        <svg class="btn-auth__brush" viewBox="0 0 120 50" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M4 46C40 44 80 34 116 4" />
+            <path d="M24 48C58 44 92 32 118 14" />
+            <path d="M48 49C78 44 104 34 119 24" />
+        </svg>
+    </button>
+
+    <div class="divider"><span>@Model.T("ou")</span></div>
+    ViewData["GoogleLabel"] = Model.T("S’inscrire avec Google");
+    <partial name="_GoogleButton" model="Model" view-data="ViewData" />
+
+    <p class="auth__legal">
+        @FormText.Rich(Model.T("En créant un compte, vous acceptez nos {cgv} et notre {confidentialite}."),
+            ("cgv", $"<a href=\"{FormText.Enc(Model.Front("/legal/cgv"))}\" target=\"_blank\" rel=\"noopener\">{FormText.Enc(Model.T("conditions générales de vente"))}</a>"),
+            ("confidentialite", $"<a href=\"{FormText.Enc(Model.Front("/legal/confidentialite"))}\" target=\"_blank\" rel=\"noopener\">{FormText.Enc(Model.T("politique de confidentialité"))}</a>"))
+    </p>
+
+    }
+
+    <p class="auth__signup">@Model.T("Déjà client ?") <a asp-page="/Account/Login" asp-route-returnUrl="@Model.ReturnUrl" class="auth__link auth__link--underline">@Model.T("Se connecter")</a></p>
+</form>
+
+<script src="~/js/login.js" asp-append-version="true"></script>
