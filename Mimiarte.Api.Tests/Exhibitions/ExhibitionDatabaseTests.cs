@@ -156,5 +156,32 @@ namespace Mimiarte.Api.Tests.Exhibitions
             Assert.Equal(("Draft", "Procedural", true), (row.Status, row.SceneKind, row.IsDefault));
             Assert.Equal(json.Length, row.ConfigJson.Length);
         }
+
+        [PostgresFact]
+        public async Task Reimport_ecrit_l_hemicycle_accentue_en_utf8_dans_title_json()
+        {
+            await using var db = _db.NewContext();
+            var collections = new Mock<ICollectionService>();
+            collections.Setup(c => c.GetCollectionsAsync()).ReturnsAsync(new List<Mimiarte.Domain.Models.Collection>());
+            var service = new ExhibitionService(new ExhibitionRepository(db), collections.Object, new Mock<IArtworkService>().Object,
+                new Mock<Mimiarte.Api.Builders.IArtworkViewModelBuilder>().Object, NullLogger<ExhibitionService>.Instance);
+
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM exhibitions WHERE is_default");
+            // Ligne déjà présente avec l'ancien titre sans accent (cas d'une base importée avant la correction).
+            var old = ExhibitionTestKit.DefaultJson.Replace("\"fr\": \"L'Hémicycle\"", "\"fr\": \"L'Hemicycle\"");
+            Assert.True(await service.EnsureDefaultAsync(old));
+            Assert.True((await service.ImportAsync(ExhibitionTestKit.DefaultJson, "test")).Ok);
+
+            await using var c = new NpgsqlConnection(_db.ConnectionString);
+            await c.OpenAsync();
+            Assert.Equal("UTF8", await new NpgsqlCommand("show server_encoding", c).ExecuteScalarAsync());
+            var title = (string)(await new NpgsqlCommand("select title_json from exhibitions where code = 'EXPO-DEFAUT-01'", c).ExecuteScalarAsync())!;
+            Assert.Equal("L'Hémicycle", System.Text.Json.Nodes.JsonNode.Parse(title)!["fr"]!.GetValue<string>());
+            // Octets stockés : « é » = C3 A9 (jamais « Ã© » = C3 83 C2 A9).
+            var hex = (string)(await new NpgsqlCommand(
+                "select encode(convert_to(title_json, 'UTF8'), 'hex') from exhibitions where code = 'EXPO-DEFAUT-01'", c).ExecuteScalarAsync())!;
+            Assert.Contains("c3a9", hex);
+            Assert.DoesNotContain("c383c2a9", hex);
+        }
     }
 }

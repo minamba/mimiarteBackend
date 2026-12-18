@@ -254,7 +254,7 @@ namespace Mimiarte.Domain.Tests.Exhibitions
             Assert.True(data.IsDefault);
             Assert.Null(data.SiteCollectionId);   // null dans le JSON : jamais d'identifiant inventé
             Assert.StartsWith("0.1.0-concept", data.ConfigVersion);
-            Assert.Equal("L'Hemicycle", JsonNode.Parse(data.TitleJson)!["fr"]!.GetValue<string>());
+            Assert.Equal("L'Hémicycle", JsonNode.Parse(data.TitleJson)!["fr"]!.GetValue<string>());
             Assert.Equal(Json, data.ConfigJson);
         }
 
