@@ -25,5 +25,6 @@ namespace Mimiarte.Domain.Services.impl
         public Task<Collection?> SetCollectionCoverAsync(int id, string? path, string? alt, string? framing) => _collectionRepository.SetCollectionCoverAsync(id, path, alt, framing);
 
         public Task ReorderAsync(IReadOnlyList<int> ids) => _collectionRepository.ReorderAsync(ids);
+        public Task<bool> SetShowcaseAsync(int id, bool on) => _collectionRepository.SetShowcaseAsync(id, on);
     }
 }

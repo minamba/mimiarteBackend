@@ -11,5 +11,6 @@ namespace Mimiarte.Domain.Services
         Task<bool> DeleteCollectionAsync(int id);
         Task<Collection?> SetCollectionCoverAsync(int id, string? path, string? alt, string? framing);
         Task ReorderAsync(IReadOnlyList<int> ids);
+        Task<bool> SetShowcaseAsync(int id, bool on);
     }
 }

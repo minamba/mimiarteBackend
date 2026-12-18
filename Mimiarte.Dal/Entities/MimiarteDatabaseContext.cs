@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 
 namespace Mimiarte.Dal.Entities
 {
@@ -86,6 +86,7 @@ namespace Mimiarte.Dal.Entities
                 entity.Property(e => e.CoverAlt).HasMaxLength(300).HasColumnName("cover_alt");
                 entity.Property(e => e.CoverFraming).HasMaxLength(500).HasColumnName("cover_framing");
                 entity.Property(e => e.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
+                entity.Property(e => e.IsShowcase).HasDefaultValue(false).HasColumnName("is_showcase");
 
                 entity.HasIndex(e => e.Slug).IsUnique();
 

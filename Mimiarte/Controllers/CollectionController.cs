@@ -165,6 +165,20 @@ namespace Mimiarte.Api.Controllers
             }
         }
 
+        public class ShowcaseRequest { public bool On { get; set; } = true; }
+
+        /// <summary>« Vitrine » : la collection mise en avant dans la grande section de l'accueil (une seule à la fois).</summary>
+        [HttpPut("{id:int}/showcase")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Collections)]
+        [SwaggerResponse(200, "Vitrine enregistrée")]
+        [SwaggerResponse(404, "Collection introuvable")]
+        public async Task<IActionResult> Showcase(int id, [FromBody] ShowcaseRequest request)
+        {
+            var service = HttpContext.RequestServices.GetRequiredService<Mimiarte.Domain.Services.ICollectionService>();
+            if (!await service.SetShowcaseAsync(id, request.On)) return NotFound(new { message = "Collection introuvable." });
+            return Ok(new { id, showcase = request.On });
+        }
+
         /// <summary>Ordre d'affichage des collections sur le site.</summary>
         [HttpPut("order")]
         [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Collections)]

@@ -11,6 +11,8 @@ namespace Mimiarte.Dal.Entities
         public string? CoverAlt { get; set; }         // texte alternatif
         public string? CoverFraming { get; set; }     // cadrage JSON (desktop / mobile)
         public DateTime? CreatedAt { get; set; }
+        /// <summary>Collection mise en avant dans la grande section de l'accueil (« Vitrine ») : une seule à la fois.</summary>
+        public bool IsShowcase { get; set; }
 
         public virtual ICollection<Theme> Themes { get; set; } = new List<Theme>();
         public virtual ICollection<Artwork> Artworks { get; set; } = new List<Artwork>();

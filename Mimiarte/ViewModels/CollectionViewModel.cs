@@ -11,7 +11,9 @@ namespace Mimiarte.Api.ViewModels
         public string? CoverAlt { get; set; }
         public FramingViewModel? CoverFraming { get; set; }   // null = jamais recadrée
         public int ThemeCount { get; set; }
-        public int ArtworkCount { get; set; }   // œuvres publiées
+        public int ArtworkCount { get; set; }
+        /// <summary>Mise en avant dans la grande section de l'accueil (« Vitrine »).</summary>
+        public bool IsShowcase { get; set; }   // œuvres publiées
         /// <summary>« À partir de » : plus petit « À partir de » de ses œuvres publiées ; null = aucune vendable.</summary>
         public decimal? FromPrice { get; set; }
     }

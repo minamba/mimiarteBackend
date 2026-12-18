@@ -11,6 +11,8 @@ namespace Mimiarte.Domain.Models
         public string? CoverAlt { get; set; }
         public string? CoverFraming { get; set; }
         public DateTime? CreatedAt { get; set; }
+        /// <summary>Mise en avant sur l'accueil (« Vitrine ») : une seule collection à la fois.</summary>
+        public bool IsShowcase { get; set; }
         public int ThemeCount { get; set; }   // lecture seule, calculé par le repository
         public int ArtworkCount { get; set; } // lecture seule : œuvres publiées
     }

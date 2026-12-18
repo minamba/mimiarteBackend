@@ -406,6 +406,12 @@ namespace Mimiarte.Dal.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("description");
 
+                    b.Property<bool>("IsShowcase")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_showcase");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -435,6 +441,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 1,
+                            IsShowcase = false,
                             Name = "Abstrait",
                             Slug = "abstrait",
                             SortOrder = 1
@@ -442,6 +449,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 2,
+                            IsShowcase = false,
                             Name = "Portraits",
                             Slug = "portraits",
                             SortOrder = 2
@@ -449,6 +457,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 3,
+                            IsShowcase = false,
                             Name = "Nature",
                             Slug = "nature",
                             SortOrder = 3
@@ -456,6 +465,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 4,
+                            IsShowcase = false,
                             Name = "Urbain",
                             Slug = "urbain",
                             SortOrder = 4
@@ -463,6 +473,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 5,
+                            IsShowcase = false,
                             Name = "Minimaliste",
                             Slug = "minimaliste",
                             SortOrder = 5
@@ -470,6 +481,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 6,
+                            IsShowcase = false,
                             Name = "Coloré",
                             Slug = "colore",
                             SortOrder = 6
@@ -477,6 +489,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 7,
+                            IsShowcase = false,
                             Name = "Horizons",
                             Slug = "horizons",
                             SortOrder = 7

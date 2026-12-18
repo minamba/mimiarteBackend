@@ -30,6 +30,7 @@ namespace Mimiarte.Dal.Repositories
                     CoverAlt = c.CoverAlt,
                     CoverFraming = c.CoverFraming,
                     CreatedAt = c.CreatedAt,
+                    IsShowcase = c.IsShowcase,
                     ThemeCount = c.Themes.Count,
                     ArtworkCount = c.Artworks.Count(a => a.IsPublished),
                 })
@@ -52,6 +53,7 @@ namespace Mimiarte.Dal.Repositories
                     CoverAlt = c.CoverAlt,
                     CoverFraming = c.CoverFraming,
                     CreatedAt = c.CreatedAt,
+                    IsShowcase = c.IsShowcase,
                     ThemeCount = c.Themes.Count,
                     ArtworkCount = c.Artworks.Count(a => a.IsPublished),
                 })
@@ -117,6 +119,16 @@ namespace Mimiarte.Dal.Repositories
             if (entity == null) return false;
 
             _context.Collections.Remove(entity);
+            await _context.SaveChangesAsync();
+            return true;
+        }
+
+        /// <summary>Met cette collection en vitrine de l'accueil (les autres en sortent) ; on = false : plus aucune vitrine.</summary>
+        public async Task<bool> SetShowcaseAsync(int id, bool on)
+        {
+            var entities = await _context.Collections.ToListAsync();
+            if (entities.All(e => e.Id != id)) return false;
+            foreach (var e in entities) e.IsShowcase = on && e.Id == id;
             await _context.SaveChangesAsync();
             return true;
         }

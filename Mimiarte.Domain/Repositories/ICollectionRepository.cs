@@ -13,5 +13,7 @@ namespace Mimiarte.Domain.Repositories
         Task<Collection?> SetCollectionCoverAsync(int id, string? path, string? alt, string? framing);
         /// <summary>Ordre d'affichage : ids dans l'ordre voulu (les autres collections suivent).</summary>
         Task ReorderAsync(IReadOnlyList<int> ids);
+        /// <summary>Collection en vitrine de l'accueil (une seule) ; on = false : aucune.</summary>
+        Task<bool> SetShowcaseAsync(int id, bool on);
     }
 }
