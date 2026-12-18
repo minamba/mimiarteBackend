@@ -197,5 +197,34 @@ namespace Mimiarte.Api.Tests.Exhibitions
             var list = await published.Service.ListAsync();
             Assert.Contains("moins de 2", list.Collections.Single(c => c.CollectionId == Alluvions).Reason);
         }
+
+        // ------------------------------------------------------------------ 4. collection non publiée (ac688d8, Min's)
+
+        [Fact]
+        public async Task Collection_non_publiee_404_EXPOSITION_ABSENTE_sans_exposition_par_defaut()
+        {
+            // Horizons : 3 œuvres publiées, exposition par défaut publiée ET exposition dédiée publiée.
+            var (kit, _) = await PublishedHemicycleAsync();
+            var dedicated = await kit.ImportDedicatedAsync("EXPO-HORIZONS", Horizons);
+            Assert.True((await kit.Service.PublishAsync(dedicated, "test")).Ok);
+            var horizons = kit.Collections.Single(c => c.Id == Horizons);
+
+            // Collection publiée : 200, l'exposition dédiée est rendue avec ses œuvres publiées.
+            Assert.True(horizons.IsPublished);
+            var visible = await GetPublicAsync(kit.Service, "horizons");
+            Assert.Equal(200, visible.Status);
+            Assert.Equal("EXPO-HORIZONS", visible.Json["exhibition"]!["code"]!.GetValue<string>());
+            Assert.Equal(3, visible.Json["artworks"]!.AsArray().Count);
+
+            // Collection dépubliée par Min's : 404 neutre, ni exposition dédiée ni exposition par défaut.
+            horizons.IsPublished = false;
+            var hidden = await GetPublicAsync(kit.Service, "horizons");
+            Assert.Equal(404, hidden.Status);
+            Assert.Equal("EXPOSITION_ABSENTE", hidden.Json["code"]!.GetValue<string>());
+            Assert.Equal("{\"code\":\"EXPOSITION_ABSENTE\",\"message\":\"Exposition indisponible\"}", hidden.Raw);
+            Assert.Null(hidden.Json["exhibition"]);
+            foreach (var word in new[] { "EXPO-DEFAUT", "EXPO-HORIZONS", "micycle", "artworks" })
+                Assert.DoesNotContain(word, hidden.Raw, StringComparison.OrdinalIgnoreCase);
+        }
     }
 }

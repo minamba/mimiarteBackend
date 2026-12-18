@@ -77,6 +77,8 @@ namespace Mimiarte.Api.Tests.Exhibitions
             Art(201, Alluvions, "laisse-de-crue", 3000, 2000, 89m, true, 1),
         };
         public Mock<IArtworkService> ArtworkService { get; } = new();
+        /// <summary>Collections renvoyées par le service mocké (mêmes objets : changer IsPublished agit sur le résolveur).</summary>
+        public List<Collection> Collections { get; } = new();
         public ExhibitionService Service { get; }
 
         private static readonly List<PrintCost> Costs = new()
@@ -90,12 +92,13 @@ namespace Mimiarte.Api.Tests.Exhibitions
         public ExhibitionTestKit()
         {
             var collections = new Mock<ICollectionService>();
-            var list = new List<Collection>
+            var list = Collections;
+            list.AddRange(new List<Collection>
             {
                 new() { Id = Horizons, Slug = "horizons", Name = "Horizons", SortOrder = 1 },
                 new() { Id = Alluvions, Slug = "alluvions", Name = "Alluvions", SortOrder = 2 },
                 new() { Id = Vide, Slug = "vide", Name = "Vide", SortOrder = 3 },
-            };
+            });
             collections.Setup(c => c.GetCollectionsAsync()).ReturnsAsync(list);
             collections.Setup(c => c.GetCollectionByIdAsync(It.IsAny<int>())).ReturnsAsync((int id) => list.FirstOrDefault(c => c.Id == id));
 
