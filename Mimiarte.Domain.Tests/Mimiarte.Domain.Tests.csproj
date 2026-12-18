@@ -23,4 +23,9 @@
     <ProjectReference Include="..\Mimiarte.Domain\Mimiarte.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Le VRAI JSON de L'Hémicycle (listes fermées des réglages, import) : lu par les tests, jamais recopié. -->
+    <None Include="..\Mimiarte\Exhibitions\exposition-defaut.json" Link="Exhibitions\exposition-defaut.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
