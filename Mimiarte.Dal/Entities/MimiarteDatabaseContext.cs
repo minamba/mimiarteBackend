@@ -376,6 +376,7 @@ namespace Mimiarte.Dal.Entities
             OnEmailsCreating(modelBuilder);   // Admin · E-mails (MimiarteDatabaseContext.Emails.cs)
             OnReviewsCreating(modelBuilder);  // Avis clients (MimiarteDatabaseContext.Reviews.cs)
             OnTranslationsCreating(modelBuilder);   // Traductions des contenus (MimiarteDatabaseContext.Translations.cs)
+            OnExhibitionsCreating(modelBuilder);    // Expositions virtuelles (MimiarteDatabaseContext.Exhibitions.cs)
         }
 
         // Commandes : tables orders, order_items, order_events, order_webhook_events.

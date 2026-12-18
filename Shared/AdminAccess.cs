@@ -20,6 +20,8 @@ namespace Mimiarte.Security
         public const string Avis = "avis";
         public const string Tarifs = "tarifs";
         public const string Accueil = "accueil";
+        /// <summary>Admin · Expositions virtuelles : importer, rattacher, publier ou retirer, régler par collection.</summary>
+        public const string Expositions = "expositions";
         public const string Mode = "mode";
         public const string Frequentation = "frequentation";
         /// <summary>Admin · E-mails : écrire aux clients (information, offre, un client précis), modèles, envoi de test.</summary>
@@ -50,6 +52,7 @@ namespace Mimiarte.Security
             new AdminPermissionInfo(Avis, "Avis", "Ventes", null, "Modérer les avis clients : publier, refuser avec un motif, répondre, masquer une photo, traiter un signalement."),
             new AdminPermissionInfo(Tarifs, "Tarifs", "Ventes", null, "Régler les prix, coûts et marges."),
             new AdminPermissionInfo(Accueil, "Page d’accueil", "Site", null, "Changer les images de la page d’accueil."),
+            new AdminPermissionInfo(Expositions, "Expositions", "Site", null, "Importer, rattacher, publier ou retirer les expositions virtuelles et régler celle de chaque collection."),
             new AdminPermissionInfo(Mode, "Mode", "Site", null, "Ouvrir, fermer ou mettre le site en maintenance."),
             new AdminPermissionInfo(Frequentation, "Fréquentation", "Site", null, "Consulter les statistiques de visite."),
             new AdminPermissionInfo(Emails, "E-mails", "Communication", null, "Écrire aux clients (information, offre, un client), gérer les modèles et les courriels automatiques, s’envoyer un test."),

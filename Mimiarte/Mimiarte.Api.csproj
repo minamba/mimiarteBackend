@@ -31,6 +31,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- JSON de L'Hémicycle (EXPO-DEFAUT-01), importé en brouillon au démarrage s'il n'existe pas (ExhibitionDefaultSeeder) -->
+    <EmbeddedResource Include="Exhibitions\exposition-defaut.json" LogicalName="Mimiarte.Exhibitions.exposition-defaut.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Règles d'accès à l'admin partagées avec le serveur d'identité (droits, rôles système, protections, bannissement) -->
     <Compile Include="..\Shared\AdminAccess.cs" Link="Shared\AdminAccess.cs" />
     <Compile Include="..\Shared\Telegram\*.cs" Link="Shared\Telegram\%(Filename)%(Extension)" />

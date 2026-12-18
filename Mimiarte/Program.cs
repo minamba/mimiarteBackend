@@ -180,6 +180,9 @@ builder.Services.Configure<PricingOptions>(builder.Configuration.GetSection(Pric
 builder.Services.AddScoped<IPrintCostRepository, PrintCostRepository>();
 builder.Services.AddScoped<IFiscalProfileRepository, FiscalProfileRepository>();
 builder.Services.AddScoped<ISiteModeRepository, SiteModeRepository>();
+// Expositions virtuelles (un seul moteur : scène + JSON + réglages admin).
+builder.Services.AddScoped<Mimiarte.Domain.Repositories.IExhibitionRepository, Mimiarte.Dal.Repositories.ExhibitionRepository>();
+builder.Services.AddScoped<Mimiarte.Api.Services.Exhibitions.ExhibitionService>();
 builder.Services.AddScoped<Mimiarte.Api.Pricing.PricingSettingsProvider>();
 builder.Services.AddScoped<Mimiarte.Api.Pricing.IOfferCalculator, Mimiarte.Api.Pricing.OfferCalculator>();
 builder.Services.AddScoped<IPricingService, PricingService>();
@@ -299,6 +302,9 @@ await Mimiarte.Api.Seed.HorizonsDemoSeeder.RunAsync(app.Services, app.Configurat
 
 // Courriels automatiques par défaut (éteints, à relire avant de les allumer) : créés une fois par code, jamais réécrits.
 await Mimiarte.Api.Services.Emails.EmailAutomationSeeder.RunAsync(app.Services, app.Logger);
+
+// L'Hémicycle (exposition par défaut) : importé une fois, en BROUILLON (rien ne change pour le public tant qu'il n'est pas publié).
+await Mimiarte.Api.Services.Exhibitions.ExhibitionDefaultSeeder.RunAsync(app.Services, app.Logger);
 
 // Ordre middleware obligatoire
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
