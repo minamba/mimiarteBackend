@@ -483,6 +483,26 @@ namespace Mimiarte.Dal.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Mimiarte.Dal.Entities.CollectionExhibitionSettings", b =>
+                {
+                    b.Property<int>("CollectionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("collection_id");
+
+                    b.Property<string>("SettingsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("settings_json");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("CollectionId");
+
+                    b.ToTable("collection_exhibition_settings", (string)null);
+                });
+
             modelBuilder.Entity("Mimiarte.Dal.Entities.ContentTranslation", b =>
                 {
                     b.Property<int>("Id")
@@ -1235,6 +1255,117 @@ namespace Mimiarte.Dal.Migrations
                     b.HasIndex("TemplateId", "Kind", "Position");
 
                     b.ToTable("email_template_pieces", (string)null);
+                });
+
+            modelBuilder.Entity("Mimiarte.Dal.Entities.Exhibition", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("code");
+
+                    b.Property<int?>("CollectionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("collection_id");
+
+                    b.Property<string>("ConfigJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("config_json");
+
+                    b.Property<string>("ConfigVersion")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("config_version");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_default");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<string>("SceneKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("scene_kind");
+
+                    b.Property<string>("SceneUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("scene_url");
+
+                    b.Property<string>("SettingsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("settings_json");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("slug");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("ThumbnailPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("thumbnail_path");
+
+                    b.Property<string>("TitleJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("title_json");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("CollectionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_exhibitions_une_dediee_publiee_par_collection")
+                        .HasFilter("status = 'Published' AND collection_id IS NOT NULL");
+
+                    b.HasIndex("IsDefault")
+                        .IsUnique()
+                        .HasDatabaseName("ix_exhibitions_un_seul_defaut")
+                        .HasFilter("is_default");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("exhibitions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_exhibitions_default_sans_collection", "NOT is_default OR collection_id IS NULL");
+
+                            t.HasCheckConstraint("ck_exhibitions_scene_kind", "scene_kind IN ('Procedural', 'Glb')");
+
+                            t.HasCheckConstraint("ck_exhibitions_status", "status IN ('Draft', 'Published', 'Withdrawn')");
+                        });
                 });
 
             modelBuilder.Entity("Mimiarte.Dal.Entities.FiscalProfile", b =>
@@ -2515,6 +2646,17 @@ namespace Mimiarte.Dal.Migrations
                     b.Navigation("Collection");
                 });
 
+            modelBuilder.Entity("Mimiarte.Dal.Entities.CollectionExhibitionSettings", b =>
+                {
+                    b.HasOne("Mimiarte.Dal.Entities.Collection", "Collection")
+                        .WithMany()
+                        .HasForeignKey("CollectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Collection");
+                });
+
             modelBuilder.Entity("Mimiarte.Dal.Entities.CustomerAddress", b =>
                 {
                     b.HasOne("Mimiarte.Dal.Entities.Customer", "Customer")
@@ -2572,6 +2714,16 @@ namespace Mimiarte.Dal.Migrations
                         .HasConstraintName("fk_email_template_pieces_template");
 
                     b.Navigation("Template");
+                });
+
+            modelBuilder.Entity("Mimiarte.Dal.Entities.Exhibition", b =>
+                {
+                    b.HasOne("Mimiarte.Dal.Entities.Collection", "Collection")
+                        .WithMany()
+                        .HasForeignKey("CollectionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Collection");
                 });
 
             modelBuilder.Entity("Mimiarte.Dal.Entities.Order", b =>
