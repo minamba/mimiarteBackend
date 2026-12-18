@@ -27,7 +27,7 @@ namespace Mimiarte.Api.Controllers
         [HttpGet("api/exhibitions/collection/{collectionSlug}")]
         [AllowAnonymous]
         [SwaggerResponse(200, "Exposition résolue, réglages fusionnés et œuvres publiées de la collection")]
-        [SwaggerResponse(404, "EXPOSITION_ABSENTE : aucune exposition publiée pour cette collection")]
+        [SwaggerResponse(404, "EXPOSITION_ABSENTE, message neutre « Exposition indisponible » (raison au journal et dans l'admin)")]
         public async Task<IActionResult> GetForCollection(string collectionSlug)
         {
             var result = await _service.ResolveForCollectionAsync(collectionSlug, HttpContext.RequestAborted);

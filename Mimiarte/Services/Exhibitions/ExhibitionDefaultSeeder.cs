@@ -16,7 +16,8 @@ namespace Mimiarte.Api.Services.Exhibitions
         {
             using var stream = typeof(ExhibitionDefaultSeeder).Assembly.GetManifestResourceStream(ResourceName)
                 ?? throw new InvalidOperationException($"Ressource {ResourceName} absente de l'assembly.");
-            using var reader = new StreamReader(stream);
+            // UTF-8 explicite (fichier enregistré en UTF-8 sans BOM) : « L'Hémicycle » arrive accentué, jamais « Ã© ».
+            using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return reader.ReadToEnd();
         }
 

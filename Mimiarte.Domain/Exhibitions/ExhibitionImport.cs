@@ -1,7 +1,9 @@
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Text.Unicode;
 
 namespace Mimiarte.Domain.Exhibitions
 {
@@ -19,6 +21,12 @@ namespace Mimiarte.Domain.Exhibitions
         public const int MaxBytes = 1024 * 1024;
         public const int MaxCodeLength = 60;
         public const int MaxVersionLength = 200;
+        /// <summary>
+        /// Écriture en base (TitleJson) : lettres accentuées en clair, UTF-8 (« L'Hémicycle », octets C3 A9), au lieu de
+        /// « é » ; seuls les caractères sensibles en HTML (&lt; &gt; &amp; ' ") restent échappés.
+        /// </summary>
+        public static readonly JsonSerializerOptions StorageJson = new() { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
+
         private static readonly Regex CodePattern = new("^[A-Za-z0-9][A-Za-z0-9_-]*$", RegexOptions.Compiled);
 
         /// <summary>Retourne le message d'erreur (null si le JSON est accepté) et les données lues.</summary>
@@ -78,7 +86,7 @@ namespace Mimiarte.Domain.Exhibitions
                 title["fr"] = plain;
             }
             if (title.Count == 0) title["fr"] = code;
-            return title.ToJsonString();
+            return title.ToJsonString(StorageJson);
         }
     }
 }

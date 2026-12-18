@@ -9,11 +9,11 @@
   },
   "version": "0.1.0-concept (18/12/2026, Zakariya) : a valider par Min's",
   "title": {
-    "fr": "L'Hemicycle",
+    "fr": "L'Hémicycle",
     "en": "The Hemicycle"
   },
   "artisticConcept": {
-    "name": "L'Hemicycle",
+    "name": "L'Hémicycle",
     "family": "neutre : accueille A, B et hybrides",
     "baseArchitecture": "pavillon en arc de cercle (base modulaire unique, instanciee)",
     "idea": "Un pavillon en arc qui entoure un jardin de pierre. On arrive par le jardin, on entre face a la signature, puis l'arc se devoile en courbe : chaque oeuvre a sa travee, ses piliers, sa lumiere. La salle grandit ou se resserre selon le nombre d'oeuvres.",
@@ -149,7 +149,7 @@
         ]
       },
       "XL": {
-        "name": "Hemicycle",
+        "name": "Hémicycle",
         "bays": 13,
         "n": [
           10,
@@ -306,7 +306,7 @@
     },
     {
       "id": "R1_HEMICYCLE",
-      "name": "L'Hemicycle",
+      "name": "L'Hémicycle",
       "type": "galerie en arc, une travee par oeuvre",
       "footprint_m": {
         "shape": "secteur polygonal",

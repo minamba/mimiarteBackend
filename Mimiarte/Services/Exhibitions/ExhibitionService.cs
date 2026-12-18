@@ -74,22 +74,27 @@ namespace Mimiarte.Api.Services.Exhibitions
 
         // ================================================================ public
 
+        /// <summary>Message public du 404, identique quelle que soit la raison (la raison va au journal et à l'admin).</summary>
+        public const string PublicAbsentMessage = "Exposition indisponible";
+
         /// <summary>
-        /// Exposition de la collection : dédiée publiée, sinon défaut publiée, sinon 404 EXPOSITION_ABSENTE.
+        /// Exposition de la collection : dédiée publiée, sinon défaut publiée, sinon 404 EXPOSITION_ABSENTE (message neutre).
         /// Œuvres PUBLIÉES seulement, DTO public existant (même FromPrice que l'offre), ordre du catalogue.
+        /// Configuration et réglages passés par <see cref="ExhibitionPublicFilter"/> : aucune note ni donnée interne,
+        /// version publique neutre « 1.0.0 » (la version réelle reste côté admin).
         /// </summary>
         public async Task<ExhibitionResult<PublicExhibitionView>> ResolveForCollectionAsync(string collectionSlug, CancellationToken ct = default)
         {
             var collection = (await _collections.GetCollectionsAsync())
                 .FirstOrDefault(c => string.Equals(c.Slug, collectionSlug, StringComparison.OrdinalIgnoreCase));
-            if (collection == null) return Absent<PublicExhibitionView>("collection introuvable");
+            if (collection == null) return Absent<PublicExhibitionView>(collectionSlug, "collection introuvable");
 
             // Même source que GET api/artworks?collection=… : publiées seulement, FromPrice par OfferContext.
             var artworks = (await _artworkViews.GetArtworksAsync(collection.Id.ToString(), includeDrafts: false))
                 .Where(a => a.IsPublished).ToList();
 
             var resolution = ExhibitionResolver.Resolve(collection.Id, artworks.Count, await _repo.GetAllAsync(ct));
-            if (resolution.Exhibition is not { } exhibition) return Absent<PublicExhibitionView>(resolution.Reason);
+            if (resolution.Exhibition is not { } exhibition) return Absent<PublicExhibitionView>(collectionSlug, resolution.Reason);
 
             var parameters = ExhibitionSettings.ReadParameters(exhibition.ConfigJson);
             var collectionSettings = ExhibitionSettings.ParseStored((await _repo.GetCollectionSettingsAsync(collection.Id, ct))?.SettingsJson);
@@ -97,8 +102,8 @@ namespace Mimiarte.Api.Services.Exhibitions
             DropUnpublishedFeatured(merged, artworks.Select(a => a.Id).ToHashSet());
 
             var info = new PublicExhibitionInfo(exhibition.Code, exhibition.Slug, Parse(exhibition.TitleJson), exhibition.IsDefault,
-                exhibition.SceneKind, exhibition.SceneUrl, exhibition.ThumbnailPath, exhibition.ConfigVersion,
-                Parse(exhibition.ConfigJson), merged);
+                exhibition.SceneKind, exhibition.SceneUrl, exhibition.ThumbnailPath, ExhibitionPublicFilter.PublicConfigVersion,
+                ExhibitionPublicFilter.PublicConfig(Parse(exhibition.ConfigJson)), ExhibitionPublicFilter.PublicSettings(merged));
             return ExhibitionResult<PublicExhibitionView>.Success(
                 new PublicExhibitionView(info, new PublicExhibitionCollection(collection.Id, collection.Slug), artworks));
         }
@@ -159,8 +164,9 @@ namespace Mimiarte.Api.Services.Exhibitions
         }
 
         /// <summary>
-        /// Import du JSON d'exposition, idempotent par code : code connu = ConfigJson et ConfigVersion mis à jour,
-        /// état, titre, collection et réglages inchangés ; code nouveau = brouillon.
+        /// Import du JSON d'exposition, idempotent par code : code connu = ConfigJson, ConfigVersion et titre (TitleJson)
+        /// mis à jour depuis le JSON (le JSON fait foi : un titre corrigé, ex. « L'Hémicycle » accentué, arrive ainsi
+        /// sur une base qui a déjà la ligne) ; état, collection et réglages inchangés ; code nouveau = brouillon.
         /// </summary>
         public async Task<ExhibitionResult<ImportResultView>> ImportAsync(string? json, string? user, CancellationToken ct = default)
         {
@@ -180,6 +186,7 @@ namespace Mimiarte.Api.Services.Exhibitions
                 var next = existing.Clone();
                 next.ConfigJson = data.ConfigJson;
                 next.ConfigVersion = data.ConfigVersion;
+                next.TitleJson = data.TitleJson;
                 next.UpdatedAt = DateTime.UtcNow;
                 var saved = await SaveAsync(existing, next, "reimportee", user, ct);
                 return saved.Ok
@@ -318,7 +325,7 @@ namespace Mimiarte.Api.Services.Exhibitions
             => _logger.LogInformation("Exposition {Code} {Action} par {User} : {Before} -> {After}", code, action, user ?? "?", before, after);
 
         private static string Describe(ExhibitionRecord e)
-            => $"etat={e.Status} collection={(e.CollectionId?.ToString() ?? "aucune")} defaut={e.IsDefault} version={e.ConfigVersion} reglages={e.SettingsJson ?? "{}"}";
+            => $"etat={e.Status} titre={e.TitleJson} collection={(e.CollectionId?.ToString() ?? "aucune")} defaut={e.IsDefault} version={e.ConfigVersion} reglages={e.SettingsJson ?? "{}"}";
 
         private async Task<IReadOnlyList<ExhibitionParameter>> DefaultParametersAsync(CancellationToken ct)
         {
@@ -354,7 +361,7 @@ namespace Mimiarte.Api.Services.Exhibitions
                 if (s.Length > 0) clean[lang] = s;
             }
             if (clean["fr"] == null) return "Le titre en français est obligatoire.";
-            json = clean.ToJsonString();
+            json = clean.ToJsonString(ExhibitionImport.StorageJson);   // accents en clair (UTF-8) en base
             return null;
         }
 
@@ -378,8 +385,13 @@ namespace Mimiarte.Api.Services.Exhibitions
             catch (JsonException) { return null; }
         }
 
-        private static ExhibitionResult<T> Absent<T>(string reason)
-            => ExhibitionResult<T>.Fail(404, ExhibitionErrors.Absent, $"Aucune exposition pour cette collection ({reason}).");
+        // 404 public : même corps pour toutes les raisons (moins de 2 œuvres, brouillon, retirée, collection inconnue) ;
+        // la raison détaillée reste dans le journal (et dans la liste admin, par ExhibitionResolver).
+        private ExhibitionResult<T> Absent<T>(string collectionSlug, string reason)
+        {
+            _logger.LogInformation("Exposition absente pour la collection {Slug} : {Reason}", collectionSlug, reason);
+            return ExhibitionResult<T>.Fail(404, ExhibitionErrors.Absent, PublicAbsentMessage);
+        }
 
         private static ExhibitionResult<T> NotFound<T>(string message = "Exposition introuvable.")
             => ExhibitionResult<T>.Fail(404, ExhibitionErrors.NotFound, message);
