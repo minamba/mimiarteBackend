@@ -79,48 +79,72 @@ namespace Mimiarte.Domain.Exhibitions
 
             using (doc)
             {
-                var root = doc.RootElement;
-                if (root.ValueKind != JsonValueKind.Object) { errors.Add("Bloc JSON : objet attendu."); return Done(); }
-                var assetVersion = root.TryGetProperty("asset", out var asset) && asset.TryGetProperty("version", out var av) ? av.GetString() : null;
-                if (assetVersion != "2.0") errors.Add($"asset.version « {assetVersion ?? "(absente)"} » : 2.0 attendue.");
+                // Filet : une lecture mal typée oubliée ne doit jamais devenir une 500 (Omar, 18/12) ; chaque lecture
+                // vérifie d'abord son ValueKind (message exact ci-dessous), le filet ne sert qu'en dernier recours.
+                try { InspectJson(doc.RootElement, expectedSlots, errors, warnings, slots, ref hasNav); }
+                catch (InvalidOperationException e) { errors.Add($"Bloc JSON mal typé : {e.Message}"); }
+            }
+            return Done();
+        }
 
-                foreach (var section in new[] { "buffers", "images" })
+        private static void InspectJson(JsonElement root, IEnumerable<string>? expectedSlots, List<string> errors,
+            List<string> warnings, List<string> slots, ref bool hasNav)
+        {
+            if (root.ValueKind != JsonValueKind.Object) { errors.Add("Bloc JSON : objet attendu."); return; }
+
+            if (!root.TryGetProperty("asset", out var asset)) errors.Add("asset absent : objet attendu.");
+            else if (asset.ValueKind != JsonValueKind.Object) errors.Add("asset : objet attendu.");
+            else if (!asset.TryGetProperty("version", out var av)) errors.Add("asset.version « (absente) » : 2.0 attendue.");
+            else if (av.ValueKind != JsonValueKind.String) errors.Add("asset.version : texte attendu.");
+            else if (av.GetString() != "2.0") errors.Add($"asset.version « {av.GetString()} » : 2.0 attendue.");
+
+            foreach (var section in new[] { "buffers", "images" })
+            {
+                if (!root.TryGetProperty(section, out var list)) continue;
+                if (list.ValueKind != JsonValueKind.Array) { errors.Add($"{section} : tableau attendu."); continue; }
+                var i = 0;
+                foreach (var item in list.EnumerateArray())
                 {
-                    if (!root.TryGetProperty(section, out var list) || list.ValueKind != JsonValueKind.Array) continue;
-                    var i = 0;
-                    foreach (var item in list.EnumerateArray())
-                    {
-                        if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("uri", out _))
-                            errors.Add($"{section}[{i}] : uri externe interdite (tout doit être embarqué dans le GLB).");
-                        i++;
-                    }
+                    if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("uri", out _))
+                        errors.Add($"{section}[{i}] : uri externe interdite (tout doit être embarqué dans le GLB).");
+                    i++;
                 }
+            }
 
-                if (root.TryGetProperty("extensionsRequired", out var required) && required.ValueKind == JsonValueKind.Array)
+            foreach (var key in new[] { "extensionsUsed", "extensionsRequired" })
+            {
+                if (!root.TryGetProperty(key, out var list)) continue;
+                if (list.ValueKind != JsonValueKind.Array) { errors.Add($"{key} : tableau attendu."); continue; }
+                var i = 0;
+                foreach (var e in list.EnumerateArray())
                 {
-                    foreach (var ext in required.EnumerateArray().Select(e => e.GetString() ?? string.Empty))
-                        if (!AllowedRequiredExtensions.Contains(ext))
-                            errors.Add($"Extension requise non prise en charge : {ext}.");
+                    if (e.ValueKind != JsonValueKind.String) errors.Add($"{key}[{i}] : texte attendu.");
+                    else if (key == "extensionsRequired" && !AllowedRequiredExtensions.Contains(e.GetString()!))
+                        errors.Add($"Extension requise non prise en charge : {e.GetString()}.");
+                    i++;
                 }
+            }
 
-                var names = new List<string>();
-                if (root.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array)
+            var names = new List<string>();
+            if (root.TryGetProperty("nodes", out var nodes))
+            {
+                if (nodes.ValueKind != JsonValueKind.Array) errors.Add("nodes : tableau attendu.");
+                else
                     foreach (var n in nodes.EnumerateArray())
                         if (n.ValueKind == JsonValueKind.Object && n.TryGetProperty("name", out var nm) && nm.ValueKind == JsonValueKind.String)
                             names.Add(nm.GetString()!);
-
-                slots.AddRange(names.Where(n => n.StartsWith("ART_", StringComparison.Ordinal) && n.Length > 4).Distinct());
-                hasNav = names.Contains("NAV_FLOOR");
-                var floors = names.Any(n => n.StartsWith("FLOOR_", StringComparison.Ordinal));
-                if (slots.Count == 0) errors.Add("Aucun emplacement ART_* dans la scène.");
-                if (!hasNav && !floors) errors.Add("Aucun sol NAV_FLOOR (ni FLOOR_*) dans la scène.");
-                else if (!hasNav) warnings.Add("NAV_FLOOR absent : le moteur marchera sur FLOOR_*.");
-                if (!names.Any(n => n.StartsWith("COL_", StringComparison.Ordinal))) warnings.Add("COL_* absent : collisions sur WALL_*.");
-
-                foreach (var expected in (expectedSlots ?? Enumerable.Empty<string>()).Select(SlotName).Distinct())
-                    if (!slots.Contains(expected)) warnings.Add($"Emplacement {expected} du JSON absent du GLB.");
             }
-            return Done();
+
+            slots.AddRange(names.Where(n => n.StartsWith("ART_", StringComparison.Ordinal) && n.Length > 4).Distinct());
+            hasNav = names.Contains("NAV_FLOOR");
+            var floors = names.Any(n => n.StartsWith("FLOOR_", StringComparison.Ordinal));
+            if (slots.Count == 0) errors.Add("Aucun emplacement ART_* dans la scène.");
+            if (!hasNav && !floors) errors.Add("Aucun sol NAV_FLOOR (ni FLOOR_*) dans la scène.");
+            else if (!hasNav) warnings.Add("NAV_FLOOR absent : le moteur marchera sur FLOOR_*.");
+            if (!names.Any(n => n.StartsWith("COL_", StringComparison.Ordinal))) warnings.Add("COL_* absent : collisions sur WALL_*.");
+
+            foreach (var expected in (expectedSlots ?? Enumerable.Empty<string>()).Select(SlotName).Distinct())
+                if (!slots.Contains(expected)) warnings.Add($"Emplacement {expected} du JSON absent du GLB.");
         }
 
         /// <summary>Nom du nœud d'un emplacement : « ART_ » + id du JSON sans son préfixe « ART_ ».</summary>

@@ -107,6 +107,43 @@ namespace Mimiarte.Domain.Tests.Exhibitions
             Assert.True(GlbSceneValidator.Validate(meshopt, Glb).Ok);
         }
 
+        // Réserve 1 d'Omar (18/12) : JSON mal typé = refus structuré au message exact, JAMAIS d'exception (sinon 500).
+        // GLB fabriqués en mémoire depuis la scène minimale (aucun nouveau fichier).
+        public static byte[] MalType(string cas) => WithJson(Minimal(), j =>
+        {
+            switch (cas)
+            {
+                case "extensionsRequired:[1]": j["extensionsRequired"] = new JsonArray(1); break;
+                case "asset:\"x\"": j["asset"] = "x"; break;
+                case "asset.version:2": j["asset"] = new JsonObject { ["version"] = 2 }; break;
+                case "asset absent": j.Remove("asset"); break;
+                case "extensionsRequired:\"KHR_x\"": j["extensionsRequired"] = "KHR_x"; break;
+                case "extensionsUsed:[true]": j["extensionsUsed"] = new JsonArray(true); break;
+                case "nodes:{}": j["nodes"] = new JsonObject(); break;
+                case "buffers:1": j["buffers"] = 1; break;
+                default: throw new ArgumentOutOfRangeException(nameof(cas));
+            }
+        });
+
+        [Theory]
+        [InlineData("extensionsRequired:[1]", "extensionsRequired[0] : texte attendu.")]
+        [InlineData("asset:\"x\"", "asset : objet attendu.")]
+        [InlineData("asset.version:2", "asset.version : texte attendu.")]
+        [InlineData("asset absent", "asset absent : objet attendu.")]
+        [InlineData("extensionsRequired:\"KHR_x\"", "extensionsRequired : tableau attendu.")]
+        [InlineData("extensionsUsed:[true]", "extensionsUsed[0] : texte attendu.")]
+        [InlineData("nodes:{}", "nodes : tableau attendu.")]
+        [InlineData("buffers:1", "buffers : tableau attendu.")]
+        public void JSON_mal_type_refus_au_message_exact_sans_exception(string cas, string message)
+        {
+            var bytes = MalType(cas);
+            var r = GlbSceneValidator.Validate(bytes, Glb);   // ne doit rien lever
+            Assert.False(r.Ok);
+            Assert.Null(r.Sha256);
+            Assert.Contains(message, r.Errors);
+            Assert.DoesNotContain(r.Errors, e => e.StartsWith("Bloc JSON mal typé", StringComparison.Ordinal));
+        }
+
         [Fact]
         public void Trop_gros_refuse_avant_analyse()
         {
