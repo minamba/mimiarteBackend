@@ -121,6 +121,7 @@ namespace Mimiarte.Domain.Tests.Exhibitions
                 case "extensionsUsed:[true]": j["extensionsUsed"] = new JsonArray(true); break;
                 case "nodes:{}": j["nodes"] = new JsonObject(); break;
                 case "buffers:1": j["buffers"] = 1; break;
+                case "buffers:[1,null]": j["buffers"] = new JsonArray(1, null); break;
                 default: throw new ArgumentOutOfRangeException(nameof(cas));
             }
         });
@@ -134,6 +135,7 @@ namespace Mimiarte.Domain.Tests.Exhibitions
         [InlineData("extensionsUsed:[true]", "extensionsUsed[0] : texte attendu.")]
         [InlineData("nodes:{}", "nodes : tableau attendu.")]
         [InlineData("buffers:1", "buffers : tableau attendu.")]
+        [InlineData("buffers:[1,null]", "buffers[0] : objet attendu.")]
         public void JSON_mal_type_refus_au_message_exact_sans_exception(string cas, string message)
         {
             var bytes = MalType(cas);
@@ -185,5 +187,49 @@ namespace Mimiarte.Domain.Tests.Exhibitions
             Assert.Equal("ART_Y-2", GlbSceneValidator.SlotName("Y-2"));
             Assert.Empty(GlbSceneValidator.ExpectedSlots("pas du json"));
         }
+
+        // 2e contrôle d'Omar (18/12) : buffers [1, null] → chaque élément doit être un objet (les deux signalés).
+        [Fact]
+        public void Buffers_1_null_refuses_chaque_element_objet_attendu()
+        {
+            var r = GlbSceneValidator.Validate(MalType("buffers:[1,null]"), Glb);
+            Assert.False(r.Ok);
+            Assert.Contains("buffers[0] : objet attendu.", r.Errors);
+            Assert.Contains("buffers[1] : objet attendu.", r.Errors);
+        }
+
+        // 2e contrôle d'Omar : JSON du GLB décodé en UTF-8 STRICT (un octet 0xFF n'est jamais remplacé en silence par « � »).
+        [Fact]
+        public void Json_du_glb_utf8_invalide_refuse_message_exact()
+        {
+            var bytes = WithJson(Minimal(), j => j["asset"]!.AsObject()["generator"] = "@@UTF8@@");
+            var at = bytes.AsSpan().IndexOf("@@UTF8@@"u8);
+            Assert.True(at > 20);
+            bytes[at] = 0xFF;                                     // octet jamais valide en UTF-8, même longueur
+            var r = GlbSceneValidator.Validate(bytes, Glb);       // ne doit rien lever
+            Assert.False(r.Ok);
+            Assert.Equal(new[] { "JSON du GLB : UTF-8 invalide." }, r.Errors);
+            Assert.Equal(GlbSceneValidator.InvalidUtf8Message, r.Errors[0]);
+        }
+
+        // 2e contrôle d'Omar : configuration « [] » (racine non objet) → aucune exception, erreur exacte pour l'envoi.
+        [Theory]
+        [InlineData("[]")]
+        [InlineData("3")]
+        [InlineData("\"texte\"")]
+        public void Configuration_racine_non_objet_aucune_exception_message_exact(string config)
+        {
+            Assert.Empty(GlbSceneValidator.ExpectedSlots(config));
+            Assert.Equal("Configuration de l'exposition : objet attendu à la racine.", GlbSceneValidator.ConfigError(config));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("{}")]
+        [InlineData("{\"artworks\":[]}")]
+        [InlineData("pas du json")]
+        public void Configuration_objet_absente_ou_illisible_pas_d_erreur_de_racine(string? config)
+            => Assert.Null(GlbSceneValidator.ConfigError(config));
     }
 }

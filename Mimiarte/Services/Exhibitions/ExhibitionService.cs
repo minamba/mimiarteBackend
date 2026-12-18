@@ -124,6 +124,21 @@ namespace Mimiarte.Api.Services.Exhibitions
                 new PublicExhibitionView(info, new PublicExhibitionCollection(collection.Id, collection.Slug), artworks));
         }
 
+        /// <summary>
+        /// Route publique du fichier de scène (2e contrôle d'Omar, 18/12) : sha256 complet du fichier
+        /// /media/expositions/{code}/{file} SEULEMENT si l'exposition {code} existe, est PUBLIÉE (même règle d'état que
+        /// <see cref="ExhibitionResolver"/> : <c>Status == Published</c> ; brouillon et retirée exclues), a SceneKind = Glb
+        /// et si ce fichier est EXACTEMENT sa SceneUrl courante (une ancienne scène, gardée sur le disque, n'est plus servie).
+        /// Sinon null (404). Aucune lecture du fichier demandé avant ce contrôle.
+        /// </summary>
+        public async Task<string?> PublicSceneFileSha256Async(string code, string file, CancellationToken ct = default)
+        {
+            var e = await _repo.GetByCodeAsync(code, ct);
+            if (e == null || e.Status != ExhibitionStatuses.Published || e.SceneKind != SceneKinds.Glb) return null;
+            if (!string.Equals(e.SceneUrl, $"/media/expositions/{code}/{file}", StringComparison.Ordinal)) return null;
+            return (await PublicSceneAsync(e, ct))?.Sha256;
+        }
+
         // Scène publique : seulement une exposition GLB dont le fichier existe ; sinon null (le moteur reste procédural).
         private async Task<PublicSceneView?> PublicSceneAsync(ExhibitionRecord e, CancellationToken ct)
         {
@@ -156,6 +171,9 @@ namespace Mimiarte.Api.Services.Exhibitions
             if (current == null) return NotFound<SceneUploadView>();
             if (_files == null) return ExhibitionResult<SceneUploadView>.Fail(500, ExhibitionErrors.SceneInvalid, "Stockage des médias indisponible.");
 
+            // Configuration dont la racine n'est pas un objet : 400 au message exact, rien d'écrit (2e contrôle d'Omar).
+            if (GlbSceneValidator.ConfigError(current.ConfigJson) is { } configError)
+                return Invalid<SceneUploadView>(ExhibitionErrors.SceneInvalid, configError);
             var check = GlbSceneValidator.Validate(bytes, contentType, GlbSceneValidator.ExpectedSlots(current.ConfigJson), _glbOptions);
             if (!check.Ok)
             {

@@ -43,19 +43,35 @@ namespace Mimiarte.Api.Controllers
         /// <summary>
         /// Fichier d'une scène GLB (E4). Le serveur de fichiers statiques ne connaît pas l'extension « .glb »
         /// (FileExtensionContentTypeProvider : 404) : cette route publique la sert, sans toucher à Program.cs.
-        /// Nom = scene-&lt;sha256 12 car.&gt;.glb (le contenu fait le nom) → cache d'un an, immuable ; lisible en CORS.
+        /// Servi SEULEMENT pour une exposition publiée et sa scène courante (<see cref="ExhibitionService.PublicSceneFileSha256Async"/>),
+        /// contrôlé AVANT toute lecture du fichier ; sinon 404 « no-store ». Cache court (une scène peut être retirée) :
+        /// <c>public, max-age=300</c> + ETag fort = sha256 complet (If-None-Match → 304) ; lisible en CORS.
         /// </summary>
         [HttpGet("media/expositions/{code}/{file}")]
         [AllowAnonymous]
         [SwaggerResponse(200, "model/gltf-binary")]
+        [SwaggerResponse(304, "If-None-Match = ETag (sha256)")]
+        [SwaggerResponse(404, "Nom refusé, exposition absente, non publiée ou retirée, ou ancienne scène")]
         public async Task<IActionResult> GetSceneFile(string code, string file, [FromServices] IFileStorageService files)
         {
-            if (!SceneCode.IsMatch(code ?? string.Empty) || !SceneFile.IsMatch(file ?? string.Empty)) return NotFound();
+            if (!SceneCode.IsMatch(code ?? string.Empty) || !SceneFile.IsMatch(file ?? string.Empty)) return SceneNotFound();
+            var sha = await _service.PublicSceneFileSha256Async(code!, file!, HttpContext.RequestAborted);
+            if (sha == null) return SceneNotFound();
             var bytes = await files.ReadImageAsync($"/media/expositions/{code}/{file}", HttpContext.RequestAborted);
-            if (bytes == null) return NotFound();
-            Response.Headers["Cache-Control"] = "public, max-age=31536000, immutable";
+            if (bytes == null) return SceneNotFound();
+            Response.Headers["Cache-Control"] = SceneCacheControl;
             Response.Headers["Access-Control-Allow-Origin"] = "*";
-            return File(bytes, GlbSceneValidator.ContentType);
+            return File(bytes, GlbSceneValidator.ContentType, lastModified: null,
+                entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{sha}\""));
+        }
+
+        /// <summary>Cache public de la scène : 5 min (plus d'« immutable » : une scène peut être retirée).</summary>
+        public const string SceneCacheControl = "public, max-age=300";
+
+        private NotFoundResult SceneNotFound()
+        {
+            Response.Headers["Cache-Control"] = "no-store";
+            return NotFound();
         }
 
         private static readonly System.Text.RegularExpressions.Regex SceneCode = new("^[A-Za-z0-9_-]{1,64}$");

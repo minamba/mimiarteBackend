@@ -219,24 +219,150 @@ namespace Mimiarte.Api.Tests.Exhibitions
             Assert.False(new FileExtensionContentTypeProvider().TryGetContentType("scene.glb", out _));
         }
 
+        // ------------------------------------------------------------------ route publique du fichier (2e contrôle d'Omar)
+
+        private const string ShaMin = "8fdea15d3e60bbb2ef5050e6cac10f2e34554ec5082642d68780e20c2c36a49a";
+        private const string FileMin = "scene-8fdea15d3e60.glb";
+
+        private Mimiarte.Api.Controllers.ExhibitionsController Controller(Microsoft.AspNetCore.Http.HttpContext? http = null)
+            => new(_service) { ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = http ?? new Microsoft.AspNetCore.Http.DefaultHttpContext() } };
+
+        // 404 de la route : NotFound + « no-store » (un refus ne doit pas rester en cache).
+        private async Task AssertSceneNotFound(string code, string file)
+        {
+            var c = Controller();
+            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(await c.GetSceneFile(code, file, _files));
+            Assert.Equal("no-store", c.Response.Headers["Cache-Control"].ToString());
+        }
+
+        private async Task<Microsoft.AspNetCore.Mvc.FileContentResult> AssertSceneServed(string file, byte[] bytes, string sha)
+        {
+            var c = Controller();
+            var result = Assert.IsType<Microsoft.AspNetCore.Mvc.FileContentResult>(await c.GetSceneFile("EXPO-TEST-E4", file, _files));
+            Assert.Equal("model/gltf-binary", result.ContentType);
+            Assert.Equal(bytes, result.FileContents);
+            Assert.Equal("public, max-age=300", c.Response.Headers["Cache-Control"].ToString());
+            Assert.DoesNotContain("immutable", c.Response.Headers["Cache-Control"].ToString());
+            Assert.Equal($"\"{sha}\"", result.EntityTag!.Tag.ToString());
+            Assert.False(result.EntityTag.IsWeak);
+            return result;
+        }
+
+        // Autre scène valide (autre sha) : chunk JSON réécrit avec asset.generator changé, longueurs recalculées.
+        private static byte[] OtherScene(byte[] glb)
+        {
+            var jsonLength = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(glb.AsSpan(12));
+            var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Encoding.UTF8.GetString(glb, 20, jsonLength))!.AsObject();
+            json["asset"]!.AsObject()["generator"] = "MimiArte test autre scene";
+            var js = System.Text.Encoding.UTF8.GetBytes(json.ToJsonString());
+            js = js.Concat(Enumerable.Repeat((byte)' ', (4 - js.Length % 4) % 4)).ToArray();
+            var rest = glb.AsSpan(20 + jsonLength).ToArray();
+            var outBytes = new byte[20 + js.Length + rest.Length];
+            glb.AsSpan(0, 8).CopyTo(outBytes);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(outBytes.AsSpan(8), (uint)outBytes.Length);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(outBytes.AsSpan(12), (uint)js.Length);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(outBytes.AsSpan(16), 0x4E4F534A);
+            js.CopyTo(outBytes.AsSpan(20));
+            rest.CopyTo(outBytes.AsSpan(20 + js.Length));
+            return outBytes;
+        }
+
         [Fact]
-        public async Task Route_publique_sert_le_glb_en_model_gltf_binary_immuable_et_refuse_les_autres_noms()
+        public async Task Route_publique_brouillon_jamais_publie_404()
+        {
+            var id = await DedicatedAsync();
+            Assert.True((await _service.UploadSceneAsync(id, Fixture("scene-minimale.glb"), GlbSceneValidator.ContentType, "test")).Ok);
+            Assert.Equal(ExhibitionStatuses.Draft, _kit.Repo.Rows.Single(x => x.Id == id).Status);
+            Assert.True(File.Exists(Path.Combine(_dir, "expositions", "EXPO-TEST-E4", FileMin)));   // le fichier existe bien
+            await AssertSceneNotFound("EXPO-TEST-E4", FileMin);
+        }
+
+        [Fact]
+        public async Task Route_publique_sert_la_scene_courante_publiee_cache_court_etag_et_refuse_les_autres_noms()
         {
             var id = await DedicatedAsync();
             var bytes = Fixture("scene-minimale.glb");
-            await _service.UploadSceneAsync(id, bytes, GlbSceneValidator.ContentType, "test");
-            var controller = new Mimiarte.Api.Controllers.ExhibitionsController(_service)
-            {
-                ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() },
-            };
-            var ok = await controller.GetSceneFile("EXPO-TEST-E4", "scene-8fdea15d3e60.glb", _files);
-            var file = Assert.IsType<Microsoft.AspNetCore.Mvc.FileContentResult>(ok);
-            Assert.Equal("model/gltf-binary", file.ContentType);
-            Assert.Equal(bytes, file.FileContents);
-            Assert.Equal("public, max-age=31536000, immutable", controller.Response.Headers["Cache-Control"].ToString());
-            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(await controller.GetSceneFile("EXPO-TEST-E4", "scene-000000000000.glb", _files));
-            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(await controller.GetSceneFile("EXPO-TEST-E4", "..%2Fappsettings.json", _files));
-            Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(await controller.GetSceneFile("..", "scene-8fdea15d3e60.glb", _files));
+            Assert.True((await _service.UploadSceneAsync(id, bytes, GlbSceneValidator.ContentType, "test")).Ok);
+            Assert.True((await _service.PublishAsync(id, "test")).Ok);
+            var result = await AssertSceneServed(FileMin, bytes, ShaMin);
+
+            // If-None-Match = ETag → 304 sans corps (exécuteur réel d'ASP.NET Core)
+            var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+            var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+            Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(services);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<
+                Microsoft.AspNetCore.Mvc.Infrastructure.IActionResultExecutor<Microsoft.AspNetCore.Mvc.FileContentResult>,
+                Microsoft.AspNetCore.Mvc.Infrastructure.FileContentResultExecutor>(services);
+            http.RequestServices = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+            http.Request.Method = "GET";
+            http.Request.Headers.IfNoneMatch = $"\"{ShaMin}\"";
+            http.Response.Body = new MemoryStream();
+            await result.ExecuteResultAsync(new Microsoft.AspNetCore.Mvc.ActionContext(http, new Microsoft.AspNetCore.Routing.RouteData(),
+                new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor()));
+            Assert.Equal(304, http.Response.StatusCode);
+            Assert.Equal(0, http.Response.Body.Length);
+
+            await AssertSceneNotFound("EXPO-TEST-E4", "scene-000000000000.glb");
+            await AssertSceneNotFound("EXPO-TEST-E4", "..%2Fappsettings.json");
+            await AssertSceneNotFound("..", FileMin);
+            await AssertSceneNotFound("EXPO-INCONNUE", FileMin);
+        }
+
+        [Fact]
+        public async Task Route_publique_ancienne_scene_404_apres_nouvel_envoi_et_apres_delete()
+        {
+            var id = await DedicatedAsync();
+            var first = Fixture("scene-minimale.glb");
+            Assert.True((await _service.UploadSceneAsync(id, first, GlbSceneValidator.ContentType, "test")).Ok);
+            Assert.True((await _service.PublishAsync(id, "test")).Ok);
+            await AssertSceneServed(FileMin, first, ShaMin);
+
+            // nouvel envoi (autre sha) : l'ancienne URL 404 (fichier pourtant gardé), la nouvelle 200
+            var second = OtherScene(first);
+            var up = await _service.UploadSceneAsync(id, second, GlbSceneValidator.ContentType, "test");
+            Assert.True(up.Ok, up.Message);
+            var newFile = GlbSceneValidator.FileName(up.Value!.Sha256);
+            Assert.NotEqual(FileMin, newFile);
+            Assert.True(File.Exists(Path.Combine(_dir, "expositions", "EXPO-TEST-E4", FileMin)));
+            await AssertSceneNotFound("EXPO-TEST-E4", FileMin);
+            await AssertSceneServed(newFile, second, up.Value.Sha256);
+
+            // DELETE (retour au procédural, fichier gardé) : plus rien de servi
+            Assert.True((await _service.ClearSceneAsync(id, "test")).Ok);
+            Assert.True(File.Exists(Path.Combine(_dir, "expositions", "EXPO-TEST-E4", newFile)));
+            await AssertSceneNotFound("EXPO-TEST-E4", newFile);
+            await AssertSceneNotFound("EXPO-TEST-E4", FileMin);
+        }
+
+        [Fact]
+        public async Task Route_publique_exposition_retiree_404()
+        {
+            var id = await DedicatedAsync();
+            var bytes = Fixture("scene-minimale.glb");
+            Assert.True((await _service.UploadSceneAsync(id, bytes, GlbSceneValidator.ContentType, "test")).Ok);
+            Assert.True((await _service.PublishAsync(id, "test")).Ok);
+            await AssertSceneServed(FileMin, bytes, ShaMin);
+            Assert.True((await _service.WithdrawAsync(id, "test")).Ok);
+            Assert.Equal(ExhibitionStatuses.Withdrawn, _kit.Repo.Rows.Single(x => x.Id == id).Status);
+            await AssertSceneNotFound("EXPO-TEST-E4", FileMin);
+        }
+
+        // 2e contrôle d'Omar : configuration « [] » (racine non objet) → POST scène 400 SCENE_INVALIDE au message exact, rien d'écrit.
+        [Fact]
+        public async Task Post_scene_configuration_racine_tableau_400_message_exact_rien_ecrit()
+        {
+            var id = await DedicatedAsync();
+            _kit.Repo.Rows.Single(x => x.Id == id).ConfigJson = "[]";
+            var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+            http.Request.ContentType = GlbSceneValidator.ContentType;
+            http.Request.Body = new MemoryStream(Fixture("scene-minimale.glb"));
+            var result = Assert.IsType<Microsoft.AspNetCore.Mvc.ObjectResult>(await Controller(http).UploadScene(id));
+            Assert.Equal(400, result.StatusCode);
+            var body = System.Text.Json.JsonSerializer.SerializeToElement(result.Value);
+            Assert.Equal("SCENE_INVALIDE", body.GetProperty("code").GetString());
+            Assert.Equal("Configuration de l'exposition : objet attendu à la racine.", body.GetProperty("message").GetString());
+            Assert.False(Directory.Exists(Path.Combine(_dir, "expositions")));
+            Assert.Equal(SceneKinds.Procedural, _kit.Repo.Rows.Single(x => x.Id == id).SceneKind);
         }
     }
 }

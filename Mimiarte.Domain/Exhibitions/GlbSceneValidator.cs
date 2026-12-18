@@ -39,6 +39,10 @@ namespace Mimiarte.Domain.Exhibitions
 
         private const uint Magic = 0x46546C67;      // « glTF »
         private const uint ChunkJson = 0x4E4F534A;  // « JSON »
+        private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+        public const string InvalidUtf8Message = "JSON du GLB : UTF-8 invalide.";
+        public const string ConfigRootMessage = "Configuration de l'exposition : objet attendu à la racine.";
 
         public static GlbValidationResult Validate(byte[]? bytes, string? contentType, IEnumerable<string>? expectedSlots = null,
             GlbValidationOptions? options = null)
@@ -74,7 +78,9 @@ namespace Mimiarte.Domain.Exhibitions
             }
 
             JsonDocument doc;
-            try { doc = JsonDocument.Parse(Encoding.UTF8.GetString(bytes, 20, (int)jsonLength)); }
+            // UTF-8 STRICT (2e contrôle d'Omar) : un octet invalide est refusé, jamais remplacé en silence par « � ».
+            try { doc = JsonDocument.Parse(StrictUtf8.GetString(bytes, 20, (int)jsonLength)); }
+            catch (DecoderFallbackException) { errors.Add(InvalidUtf8Message); return Done(); }
             catch (JsonException e) { errors.Add($"Bloc JSON illisible : {e.Message}"); return Done(); }
 
             using (doc)
@@ -105,7 +111,8 @@ namespace Mimiarte.Domain.Exhibitions
                 var i = 0;
                 foreach (var item in list.EnumerateArray())
                 {
-                    if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("uri", out _))
+                    if (item.ValueKind != JsonValueKind.Object) errors.Add($"{section}[{i}] : objet attendu.");
+                    else if (item.TryGetProperty("uri", out _))
                         errors.Add($"{section}[{i}] : uri externe interdite (tout doit être embarqué dans le GLB).");
                     i++;
                 }
@@ -150,13 +157,29 @@ namespace Mimiarte.Domain.Exhibitions
         /// <summary>Nom du nœud d'un emplacement : « ART_ » + id du JSON sans son préfixe « ART_ ».</summary>
         public static string SlotName(string id) => "ART_" + (id ?? string.Empty).Trim().Replace("ART_", string.Empty, StringComparison.Ordinal);
 
-        /// <summary>Identifiants artworks[].id du JSON de l'exposition (pour les avertissements).</summary>
+        /// <summary>
+        /// Configuration de l'exposition inutilisable pour l'envoi d'une scène : racine JSON qui n'est pas un objet
+        /// (« [] », nombre, texte) → <see cref="ConfigRootMessage"/> ; sinon null (absente ou illisible : aucun emplacement attendu).
+        /// </summary>
+        public static string? ConfigError(string? configJson)
+        {
+            if (string.IsNullOrWhiteSpace(configJson)) return null;
+            try
+            {
+                using var doc = JsonDocument.Parse(configJson);
+                return doc.RootElement.ValueKind == JsonValueKind.Object ? null : ConfigRootMessage;
+            }
+            catch (JsonException) { return null; }
+        }
+
+        /// <summary>Identifiants artworks[].id du JSON de l'exposition (pour les avertissements). Jamais d'exception.</summary>
         public static IReadOnlyList<string> ExpectedSlots(string? configJson)
         {
             if (string.IsNullOrWhiteSpace(configJson)) return Array.Empty<string>();
             try
             {
                 using var doc = JsonDocument.Parse(configJson);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return Array.Empty<string>();   // « [] » : pas d'exception
                 if (!doc.RootElement.TryGetProperty("artworks", out var arts) || arts.ValueKind != JsonValueKind.Array) return Array.Empty<string>();
                 return arts.EnumerateArray()
                     .Where(a => a.ValueKind == JsonValueKind.Object && a.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
