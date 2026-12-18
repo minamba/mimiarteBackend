@@ -2,6 +2,7 @@ using AutoMapper;
 using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Request;
 using Mimiarte.Api.Services;
+using Mimiarte.Api.Services.Media;
 using Mimiarte.Api.Services.PrintFiles;
 using Mimiarte.Api.Utils;
 using Mimiarte.Api.ViewModels;
@@ -24,11 +25,14 @@ namespace Mimiarte.Api.Builders.impl
         private readonly IPrintFileLinkService _printLinks;
         private readonly IOfferCalculator _offers;
         private readonly ILogger<ArtworkViewModelBuilder> _logger;
+        private readonly IArtworkThumbnails? _thumbnails;
 
+        /// <param name="thumbnails">Vignettes des cartes (facultatif : sans lui, l'API ne renvoie que imagePath, comme avant).</param>
         public ArtworkViewModelBuilder(IMapper mapper, IArtworkService artworkService, ICollectionService collectionService,
             IFileStorageService storage, IPrintFileStorage printFiles, IPrintFileLinkService printLinks, IOfferCalculator offers,
-            ILogger<ArtworkViewModelBuilder> logger)
+            ILogger<ArtworkViewModelBuilder> logger, IArtworkThumbnails? thumbnails = null)
         {
+            _thumbnails = thumbnails;
             _offers = offers ?? throw new ArgumentNullException(nameof(offers));
             _printFiles = printFiles ?? throw new ArgumentNullException(nameof(printFiles));
             _printLinks = printLinks ?? throw new ArgumentNullException(nameof(printLinks));
@@ -72,11 +76,18 @@ namespace Mimiarte.Api.Builders.impl
         /// </summary>
         private async Task<List<ArtworkViewModel>> WithFromPricesAsync(List<Artwork> artworks)
         {
-            var views = artworks.Select(a => _mapper.Map<ArtworkViewModel>(a)).ToList();
+            var views = artworks.Select(a => WithThumbnails(_mapper.Map<ArtworkViewModel>(a))).ToList();
             if (artworks.Count == 0) return views;
             var offers = await _offers.LoadAsync();
             for (var i = 0; i < artworks.Count; i++) views[i].FromPrice = offers.FromPrice(artworks[i]);
             return views;
+        }
+
+        /// <summary>Vignettes déjà générées de l'image (aucune : liste vide, le site garde imagePath).</summary>
+        private ArtworkViewModel WithThumbnails(ArtworkViewModel view)
+        {
+            view.ImageThumbnails = _thumbnails?.List(view.ImagePath)?.ToList() ?? new List<ThumbnailViewModel>();
+            return view;
         }
 
         public async Task<OperationResult<ArtworkViewModel>> AddArtworkAsync(ArtworkRequest request)
@@ -124,6 +135,7 @@ namespace Mimiarte.Api.Builders.impl
             if (deleted)
             {
                 _storage.DeleteImage(artwork.ImagePath);
+                _thumbnails?.Delete(artwork.ImagePath);
                 _printFiles.Delete(artwork.PrintFilePath);
                 _logger.LogWarning("Œuvre {Id} supprimée.", id);
             }
@@ -157,10 +169,24 @@ namespace Mimiarte.Api.Builders.impl
                 _storage.DeleteImage(newPath);   // échec en base : pas de fichier orphelin
                 throw;
             }
-            if (artwork.ImagePath != newPath) _storage.DeleteImage(artwork.ImagePath);
+            if (artwork.ImagePath != newPath)
+            {
+                _storage.DeleteImage(artwork.ImagePath);
+                _thumbnails?.Delete(artwork.ImagePath);
+            }
+
+            // Vignettes de la nouvelle image (une image à la fois). Un échec n'annule pas l'envoi : le site garde imagePath.
+            if (_thumbnails != null)
+            {
+                try { await _thumbnails.EnsureAsync(newPath); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Vignettes de l'œuvre {Id} non créées : l'image pleine taille reste utilisée.", id);
+                }
+            }
 
             _logger.LogInformation("Image de l'œuvre {Id} remplacée.", id);
-            return OperationResult<ArtworkViewModel>.Ok(_mapper.Map<ArtworkViewModel>(updated));
+            return OperationResult<ArtworkViewModel>.Ok(WithThumbnails(_mapper.Map<ArtworkViewModel>(updated)));
         }
 
         public async Task<OperationResult<ArtworkViewModel>> UpdatePrintFileAsync(int id, IFormFile file, CancellationToken ct = default)

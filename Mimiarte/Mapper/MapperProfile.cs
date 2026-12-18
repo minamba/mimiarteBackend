@@ -23,7 +23,8 @@ namespace Mimiarte.Api.Mapper
 
             CreateMap<Artwork, ArtworkViewModel>()
                 .ForMember(d => d.ImageFraming, o => o.MapFrom(s => s.ImageFraming == null ? null : FramingHelper.Parse(s.ImageFraming)))
-                .ForMember(d => d.HasPrintFile, o => o.MapFrom(s => s.PrintFilePath != null));
+                .ForMember(d => d.HasPrintFile, o => o.MapFrom(s => s.PrintFilePath != null))
+                .ForMember(d => d.ImageThumbnails, o => o.Ignore());
             CreateMap<ArtworkRequest, Artwork>()
                 .ForMember(d => d.Slug, o => o.Ignore())
                 .ForMember(d => d.CollectionSlug, o => o.Ignore())

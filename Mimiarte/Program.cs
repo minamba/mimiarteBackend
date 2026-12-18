@@ -136,6 +136,8 @@ builder.Services.AddScoped<Mimiarte.Api.Services.Customers.CustomerAddressServic
 builder.Services.AddScoped<Mimiarte.Api.Services.Customers.ICustomerAuditLog, Mimiarte.Api.Services.Customers.CustomerAuditLog>();
 
 builder.Services.AddScoped<IFileStorageService, FileStorageService>();
+builder.Services.AddSingleton<Mimiarte.Api.Services.Media.IArtworkThumbnails, Mimiarte.Api.Services.Media.ArtworkThumbnails>();
+builder.Services.AddScoped<Mimiarte.Api.Services.Media.ThumbnailBackfill>();
 
 // Fichiers d'impression HD (stockage privé) et liens temporaires signés pour le fournisseur.
 builder.Services.AddScoped<IPrintFileStorage, PrintFileStorage>();
@@ -328,10 +330,11 @@ var publicPath = builder.Configuration["Storage:PublicPath"];
 if (!string.IsNullOrWhiteSpace(publicPath))
 {
     Directory.CreateDirectory(publicPath);
+    var mediaRequestPath = builder.Configuration["Storage:PublicRequestPath"] ?? "/media";
     app.UseStaticFiles(new StaticFileOptions
     {
         FileProvider = new PhysicalFileProvider(publicPath),
-        RequestPath = builder.Configuration["Storage:PublicRequestPath"] ?? "/media",
+        RequestPath = mediaRequestPath,
         // Images publiques : toujours lisibles par le site, même sans en-tête Origin.
         // Sinon, une image affichée d'abord dans une page (sans CORS) est mise en cache sans cet en-tête,
         // puis refusée quand l'exposition 3D (WebGL) la redemande en CORS : le tableau reste blanc.
@@ -339,6 +342,8 @@ if (!string.IsNullOrWhiteSpace(publicPath))
         {
             if (!ctx.Context.Response.Headers.ContainsKey("Access-Control-Allow-Origin"))
                 ctx.Context.Response.Headers["Access-Control-Allow-Origin"] = "*";
+            // Cache long seulement pour les fichiers versionnés (vignettes, noms GUID) ; court sinon (MediaCachePolicy).
+            ctx.Context.Response.Headers["Cache-Control"] = Mimiarte.Api.Services.Media.MediaCachePolicy.For(ctx.Context.Request.Path.Value, mediaRequestPath);
         },
     });
 }

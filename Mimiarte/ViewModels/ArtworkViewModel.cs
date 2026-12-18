@@ -20,6 +20,11 @@ namespace Mimiarte.Api.ViewModels
         public FramingViewModel? ImageFraming { get; set; }
         public int? ImageWidth { get; set; }
         public int? ImageHeight { get; set; }
+        /// <summary>
+        /// Vignettes WebP de l'image (400 / 800 / 1200 px de large, jamais plus que l'original), pour les cartes et grilles.
+        /// Vide tant qu'elles ne sont pas générées : le site garde alors ImagePath (inchangé).
+        /// </summary>
+        public List<ThumbnailViewModel> ImageThumbnails { get; set; } = new();
 
         /// <summary>Fichier d'impression HD présent (son chemin n'est jamais exposé).</summary>
         public bool HasPrintFile { get; set; }
