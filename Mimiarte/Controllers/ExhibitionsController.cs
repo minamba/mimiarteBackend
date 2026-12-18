@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Mimiarte.Api.Security;
+using Mimiarte.Api.Services;
 using Mimiarte.Api.Services.Exhibitions;
 using Mimiarte.Api.Utils;
 using Mimiarte.Domain.Exhibitions;
@@ -38,6 +39,27 @@ namespace Mimiarte.Api.Controllers
                     HttpContext.RequestAborted);
             return Ok(result.Value);
         }
+
+        /// <summary>
+        /// Fichier d'une scène GLB (E4). Le serveur de fichiers statiques ne connaît pas l'extension « .glb »
+        /// (FileExtensionContentTypeProvider : 404) : cette route publique la sert, sans toucher à Program.cs.
+        /// Nom = scene-&lt;sha256 12 car.&gt;.glb (le contenu fait le nom) → cache d'un an, immuable ; lisible en CORS.
+        /// </summary>
+        [HttpGet("media/expositions/{code}/{file}")]
+        [AllowAnonymous]
+        [SwaggerResponse(200, "model/gltf-binary")]
+        public async Task<IActionResult> GetSceneFile(string code, string file, [FromServices] IFileStorageService files)
+        {
+            if (!SceneCode.IsMatch(code ?? string.Empty) || !SceneFile.IsMatch(file ?? string.Empty)) return NotFound();
+            var bytes = await files.ReadImageAsync($"/media/expositions/{code}/{file}", HttpContext.RequestAborted);
+            if (bytes == null) return NotFound();
+            Response.Headers["Cache-Control"] = "public, max-age=31536000, immutable";
+            Response.Headers["Access-Control-Allow-Origin"] = "*";
+            return File(bytes, GlbSceneValidator.ContentType);
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex SceneCode = new("^[A-Za-z0-9_-]{1,64}$");
+        private static readonly System.Text.RegularExpressions.Regex SceneFile = new(@"^scene-[0-9a-f]{12}\.glb$");
 
         // ------------------------------------------------------------------ admin
 
@@ -79,6 +101,27 @@ namespace Mimiarte.Api.Controllers
         public async Task<IActionResult> Withdraw(int id)
             => ToResult(await _service.WithdrawAsync(id, CurrentUser(), HttpContext.RequestAborted));
 
+        /// <summary>
+        /// Corps = octets de la scène GLB, Content-Type <c>model/gltf-binary</c> (≤ 10 Mo). Validée (en-tête, longueur, JSON,
+        /// uri, extensions, emplacements, sol), stockée sous son sha256, SceneKind = Glb. Idempotent. Rien n'est publié.
+        /// </summary>
+        [HttpPost("api/admin/exhibitions/{id:int}/scene")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Expositions)]
+        [RequestSizeLimit(GlbValidationOptions.DefaultMaxBytes + 64 * 1024)]
+        [SwaggerResponse(200, "{ url, sha256, bytes, warnings, exhibition }")]
+        [SwaggerResponse(400, "SCENE_INVALIDE (message exact)")]
+        public async Task<IActionResult> UploadScene(int id)
+        {
+            var bytes = await ReadBodyAsync(GlbValidationOptions.DefaultMaxBytes + 1, HttpContext.RequestAborted);
+            return ToResult(await _service.UploadSceneAsync(id, bytes, Request.ContentType, CurrentUser(), HttpContext.RequestAborted));
+        }
+
+        [HttpDelete("api/admin/exhibitions/{id:int}/scene")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Expositions)]
+        [SwaggerResponse(200, "Retour au décor procédural (fichier gardé)")]
+        public async Task<IActionResult> ClearScene(int id)
+            => ToResult(await _service.ClearSceneAsync(id, CurrentUser(), HttpContext.RequestAborted));
+
         [HttpGet("api/admin/collections/{id:int}/exhibition-settings")]
         [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Expositions)]
         public async Task<IActionResult> GetSettings(int id)
@@ -91,6 +134,20 @@ namespace Mimiarte.Api.Controllers
             => ToResult(await _service.SaveCollectionSettingsAsync(id, settings, CurrentUser(), HttpContext.RequestAborted));
 
         // ------------------------------------------------------------------ outils
+
+        // Corps brut, lu au plus jusqu'à limit octets (au-delà : le validateur refuse par la taille).
+        private async Task<byte[]> ReadBodyAsync(long limit, CancellationToken ct)
+        {
+            using var buffer = new MemoryStream();
+            var chunk = new byte[81920];
+            int read;
+            while ((read = await Request.Body.ReadAsync(chunk, ct)) > 0)
+            {
+                buffer.Write(chunk, 0, read);
+                if (buffer.Length >= limit) break;
+            }
+            return buffer.ToArray();
+        }
 
         private string? CurrentUser() => User.FindFirst("email")?.Value ?? User.FindFirst("name")?.Value ?? User.Identity?.Name;
 

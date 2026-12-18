@@ -66,6 +66,8 @@ namespace Mimiarte.Domain.Exhibitions
     /// <summary>Codes d'erreur renvoyés par l'API (stables : le front et les tests s'y fient).</summary>
     public static class ExhibitionErrors
     {
+        /// <summary>Scène GLB refusée à l'envoi (400, message exact de GlbSceneValidator).</summary>
+        public const string SceneInvalid = "SCENE_INVALIDE";
         /// <summary>Aucune exposition à montrer pour cette collection (404).</summary>
         public const string Absent = "EXPOSITION_ABSENTE";
         /// <summary>Une autre exposition dédiée est déjà publiée pour cette collection (409).</summary>

@@ -25,7 +25,14 @@ namespace Mimiarte.Api.Services.Exhibitions
     public sealed record PublicExhibitionCollection(int Id, string? Slug);
 
     public sealed record PublicExhibitionInfo(string Code, string Slug, JsonNode? Title, bool IsDefault, string SceneKind,
-        string? SceneUrl, string? ThumbnailPath, string ConfigVersion, JsonNode? Config, JsonObject Settings);
+        string? SceneUrl, string? ThumbnailPath, string ConfigVersion, JsonNode? Config, JsonObject Settings,
+        PublicSceneView? Scene = null);
+
+    /// <summary>Scène GLB d'une exposition publiée (E4) : le moteur vérifie le sha256 avant toute analyse.</summary>
+    public sealed record PublicSceneView(string Kind, string Url, string Sha256, long Bytes);
+
+    /// <summary>Réponse de l'envoi d'une scène (admin).</summary>
+    public sealed record SceneUploadView(string Url, string Sha256, long Bytes, IReadOnlyList<string> Warnings, AdminExhibitionView Exhibition);
 
     public sealed record AdminParameterView(string Key, string? Label, string Kind, IReadOnlyList<JsonNode> Allowed, JsonNode? Default);
 
@@ -61,15 +68,23 @@ namespace Mimiarte.Api.Services.Exhibitions
         private readonly IArtworkService _artworks;
         private readonly IArtworkViewModelBuilder _artworkViews;
         private readonly ILogger<ExhibitionService> _logger;
+        private readonly IFileStorageService? _files;
+        private readonly GlbValidationOptions _glbOptions;
+
+        // Empreintes des scènes publiées (url → taille, sha256) : le fichier ne change jamais sous un même nom (scene-<sha12>).
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Bytes, string Sha256)> SceneDigests = new();
 
         public ExhibitionService(IExhibitionRepository repo, ICollectionService collections, IArtworkService artworks,
-            IArtworkViewModelBuilder artworkViews, ILogger<ExhibitionService> logger)
+            IArtworkViewModelBuilder artworkViews, ILogger<ExhibitionService> logger, IFileStorageService? files = null,
+            GlbValidationOptions? glbOptions = null)
         {
             _repo = repo;
             _collections = collections;
             _artworks = artworks;
             _artworkViews = artworkViews;
             _logger = logger;
+            _files = files;
+            _glbOptions = glbOptions ?? new GlbValidationOptions();
         }
 
         // ================================================================ public
@@ -103,9 +118,80 @@ namespace Mimiarte.Api.Services.Exhibitions
 
             var info = new PublicExhibitionInfo(exhibition.Code, exhibition.Slug, Parse(exhibition.TitleJson), exhibition.IsDefault,
                 exhibition.SceneKind, exhibition.SceneUrl, exhibition.ThumbnailPath, ExhibitionPublicFilter.PublicConfigVersion,
-                ExhibitionPublicFilter.PublicConfig(Parse(exhibition.ConfigJson)), ExhibitionPublicFilter.PublicSettings(merged));
+                ExhibitionPublicFilter.PublicConfig(Parse(exhibition.ConfigJson)), ExhibitionPublicFilter.PublicSettings(merged),
+                await PublicSceneAsync(exhibition, ct));
             return ExhibitionResult<PublicExhibitionView>.Success(
                 new PublicExhibitionView(info, new PublicExhibitionCollection(collection.Id, collection.Slug), artworks));
+        }
+
+        // Scène publique : seulement une exposition GLB dont le fichier existe ; sinon null (le moteur reste procédural).
+        private async Task<PublicSceneView?> PublicSceneAsync(ExhibitionRecord e, CancellationToken ct)
+        {
+            if (e.SceneKind != SceneKinds.Glb || string.IsNullOrWhiteSpace(e.SceneUrl) || _files == null) return null;
+            if (!SceneDigests.TryGetValue(e.SceneUrl, out var d))
+            {
+                var bytes = await _files.ReadImageAsync(e.SceneUrl, ct);
+                if (bytes == null)
+                {
+                    _logger.LogWarning("Scène GLB introuvable pour l'exposition {Code} : {Url}", e.Code, e.SceneUrl);
+                    return null;
+                }
+                d = (bytes.LongLength, GlbSceneValidator.Sha256Hex(bytes));
+                SceneDigests[e.SceneUrl] = d;
+            }
+            return new PublicSceneView("glb", e.SceneUrl, d.Sha256, d.Bytes);
+        }
+
+        // ================================================================ scène GLB (admin)
+
+        /// <summary>
+        /// POST scène : validation pure (GlbSceneValidator), sha256, fichier scene-&lt;sha12&gt;.glb sous
+        /// /media/expositions/&lt;code&gt;/ (même contenu = même fichier), puis SceneKind = Glb et SceneUrl. Rien n'est publié :
+        /// l'état de l'exposition ne change pas.
+        /// </summary>
+        public async Task<ExhibitionResult<SceneUploadView>> UploadSceneAsync(int id, byte[]? bytes, string? contentType, string? user,
+            CancellationToken ct = default)
+        {
+            var current = await _repo.GetByIdAsync(id, ct);
+            if (current == null) return NotFound<SceneUploadView>();
+            if (_files == null) return ExhibitionResult<SceneUploadView>.Fail(500, ExhibitionErrors.SceneInvalid, "Stockage des médias indisponible.");
+
+            var check = GlbSceneValidator.Validate(bytes, contentType, GlbSceneValidator.ExpectedSlots(current.ConfigJson), _glbOptions);
+            if (!check.Ok)
+            {
+                _logger.LogInformation("Scène refusée pour {Code} : {Errors}", current.Code, string.Join(" | ", check.Errors));
+                return Invalid<SceneUploadView>(ExhibitionErrors.SceneInvalid, string.Join(" ", check.Errors));
+            }
+
+            var folder = $"expositions/{current.Code}";
+            var url = await _files.SavePublicFileAsync(bytes!, folder, GlbSceneValidator.FileName(check.Sha256!), ct);
+            SceneDigests[url] = (check.Bytes, check.Sha256!);
+            if (current.SceneKind != SceneKinds.Glb || current.SceneUrl != url)
+            {
+                current.SceneKind = SceneKinds.Glb;
+                current.SceneUrl = url;
+                current.UpdatedAt = DateTime.UtcNow;
+                current = await _repo.UpdateAsync(current, ct) ?? current;
+            }
+            _logger.LogInformation("Scène GLB de {Code} : {Url} ({Bytes} octets) par {User}", current.Code, url, check.Bytes, user ?? "?");
+            return ExhibitionResult<SceneUploadView>.Success(new SceneUploadView(url, check.Sha256!, check.Bytes, check.Warnings,
+                ToAdminView(current, withConfig: false)));
+        }
+
+        /// <summary>DELETE scène : retour au décor procédural ; le fichier est gardé (retour arrière possible).</summary>
+        public async Task<ExhibitionResult<AdminExhibitionView>> ClearSceneAsync(int id, string? user, CancellationToken ct = default)
+        {
+            var current = await _repo.GetByIdAsync(id, ct);
+            if (current == null) return NotFound<AdminExhibitionView>();
+            if (current.SceneKind != SceneKinds.Procedural || current.SceneUrl != null)
+            {
+                current.SceneKind = SceneKinds.Procedural;
+                current.SceneUrl = null;
+                current.UpdatedAt = DateTime.UtcNow;
+                current = await _repo.UpdateAsync(current, ct) ?? current;
+                _logger.LogInformation("Scène de {Code} : retour au procédural par {User} (fichier gardé)", current.Code, user ?? "?");
+            }
+            return ExhibitionResult<AdminExhibitionView>.Success(ToAdminView(current, withConfig: false));
         }
 
         // ================================================================ admin
