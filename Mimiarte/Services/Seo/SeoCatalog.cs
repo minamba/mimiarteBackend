@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Caching.Memory;
+﻿using Microsoft.Extensions.Caching.Memory;
 using Mimiarte.Api.Builders;
 using Mimiarte.Api.Services.Translations;
 using Mimiarte.Api.ViewModels;
@@ -36,7 +36,7 @@ namespace Mimiarte.Api.Services.Seo
         {
             entry.AbsoluteExpirationRelativeToNow = Lifetime;
             var artworks = (await _artworks.GetArtworksAsync(null, false)).Where(a => a.IsPublished && !string.IsNullOrWhiteSpace(a.Slug)).ToList();
-            var collections = (await _collections.GetCollectionsAsync()).Where(c => !string.IsNullOrWhiteSpace(c.Slug)).ToList();
+            var collections = (await _collections.GetCollectionsAsync()).Where(c => c.IsPublished && !string.IsNullOrWhiteSpace(c.Slug)).ToList();
             await _translations.LocalizeAsync(artworks, lang, ct);
             await _translations.LocalizeAsync(collections, lang, ct);
             return new Snapshot(artworks, collections);

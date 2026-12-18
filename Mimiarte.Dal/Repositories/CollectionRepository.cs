@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Mimiarte.Dal.Entities;
 using Mimiarte.Domain.Repositories;
 using CollectionModel = Mimiarte.Domain.Models.Collection;
@@ -31,6 +31,7 @@ namespace Mimiarte.Dal.Repositories
                     CoverFraming = c.CoverFraming,
                     CreatedAt = c.CreatedAt,
                     IsShowcase = c.IsShowcase,
+                    IsPublished = c.IsPublished,
                     ThemeCount = c.Themes.Count,
                     ArtworkCount = c.Artworks.Count(a => a.IsPublished),
                 })
@@ -54,6 +55,7 @@ namespace Mimiarte.Dal.Repositories
                     CoverFraming = c.CoverFraming,
                     CreatedAt = c.CreatedAt,
                     IsShowcase = c.IsShowcase,
+                    IsPublished = c.IsPublished,
                     ThemeCount = c.Themes.Count,
                     ArtworkCount = c.Artworks.Count(a => a.IsPublished),
                 })
@@ -129,6 +131,16 @@ namespace Mimiarte.Dal.Repositories
             var entities = await _context.Collections.ToListAsync();
             if (entities.All(e => e.Id != id)) return false;
             foreach (var e in entities) e.IsShowcase = on && e.Id == id;
+            await _context.SaveChangesAsync();
+            return true;
+        }
+
+        /// <summary>Publie ou dépublie la collection (ses œuvres suivent sur le site public).</summary>
+        public async Task<bool> SetPublishedAsync(int id, bool on)
+        {
+            var entity = await _context.Collections.FirstOrDefaultAsync(c => c.Id == id);
+            if (entity == null) return false;
+            entity.IsPublished = on;
             await _context.SaveChangesAsync();
             return true;
         }

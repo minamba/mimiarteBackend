@@ -1,4 +1,4 @@
-using Mimiarte.Domain.Repositories;
+﻿using Mimiarte.Domain.Repositories;
 using Microsoft.Extensions.Options;
 using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Request;
@@ -93,7 +93,7 @@ namespace Mimiarte.Api.Builders.impl
         public async Task<OfferViewModel?> GetOfferAsync(string slug)
         {
             var artwork = await _artworks.GetArtworkBySlugAsync(slug);
-            if (artwork == null || !artwork.IsPublished) return null;
+            if (artwork == null || !artwork.IsOnSite) return null;
 
             // Même calcul que le panier (OrderPricer) et que le « À partir de » des listes : OfferContext.Build.
             var context = await _offers.LoadAsync();

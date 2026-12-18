@@ -87,6 +87,9 @@ namespace Mimiarte.Dal.Entities
                 entity.Property(e => e.CoverFraming).HasMaxLength(500).HasColumnName("cover_framing");
                 entity.Property(e => e.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
                 entity.Property(e => e.IsShowcase).HasDefaultValue(false).HasColumnName("is_showcase");
+                // Valeur par défaut TRUE posée par la migration (collections existantes en ligne) ; pas de HasDefaultValue ici,
+                // sinon EF n'enverrait jamais « false » à l'insertion.
+                entity.Property(e => e.IsPublished).HasColumnName("is_published");
 
                 entity.HasIndex(e => e.Slug).IsUnique();
 

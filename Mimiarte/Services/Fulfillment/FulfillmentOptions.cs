@@ -23,7 +23,23 @@ namespace Mimiarte.Api.Services.Fulfillment
     {
         public string BaseUrl { get; set; } = "https://printumo.com/api/v1";
 
+        /// <summary>Clé utilisée pour les appels. En configuration : la clé SANDBOX (développement et tests).</summary>
         public string? ApiKey { get; set; }
+
+        /// <summary>
+        /// Clé LIVE de production (créée chez Printumo sans « Sandbox mode »). Elle remplace ApiKey uniquement quand Stripe
+        /// est en clés live (sk_live_…) : avec Stripe en test, on reste en sandbox pour ne jamais fabriquer une commande
+        /// payée avec une carte de test. Secret : jamais dans Git.
+        /// </summary>
+        public string? LiveApiKey { get; set; }
+
+        /// <summary>Met la clé live en service si elle est renseignée ET que Stripe est en live. Renvoie vrai dans ce cas.</summary>
+        public static bool ApplyLiveKey(PrintumoOptions o, bool stripeLive)
+        {
+            if (string.IsNullOrWhiteSpace(o.LiveApiKey) || !stripeLive) return false;
+            o.ApiKey = o.LiveApiKey.Trim();
+            return true;
+        }
 
         /// <summary>
         /// Clé qui signe les webhooks. Printumo (support, 2026-12-16) : c'est la PLUS ANCIENNE clé LIVE du compte, jamais

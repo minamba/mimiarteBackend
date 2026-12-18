@@ -15,5 +15,7 @@ namespace Mimiarte.Domain.Repositories
         Task ReorderAsync(IReadOnlyList<int> ids);
         /// <summary>Collection en vitrine de l'accueil (une seule) ; on = false : aucune.</summary>
         Task<bool> SetShowcaseAsync(int id, bool on);
+        /// <summary>Publie (on = true) ou dépublie la collection.</summary>
+        Task<bool> SetPublishedAsync(int id, bool on);
     }
 }

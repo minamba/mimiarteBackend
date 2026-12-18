@@ -26,6 +26,7 @@ namespace Mimiarte.Dal.Repositories
             Technique = a.Technique,
             Price = a.Price,
             IsPublished = a.IsPublished,
+            CollectionPublished = a.Collection.IsPublished,
             SortOrder = a.SortOrder,
             ImagePath = a.ImagePath,
             ImageAlt = a.ImageAlt,
@@ -46,7 +47,8 @@ namespace Mimiarte.Dal.Repositories
         {
             var query = _context.Artworks.AsNoTracking();
             if (collectionId != null) query = query.Where(a => a.CollectionId == collectionId);
-            if (!includeDrafts) query = query.Where(a => a.IsPublished);
+            // Site public : œuvre en ligne ET collection en ligne (une collection dépubliée cache toutes ses œuvres).
+            if (!includeDrafts) query = query.Where(a => a.IsPublished && a.Collection.IsPublished);
             return await Project(query.OrderBy(a => a.CollectionId).ThenBy(a => a.SortOrder).ThenBy(a => a.Title)).ToListAsync();
         }
 

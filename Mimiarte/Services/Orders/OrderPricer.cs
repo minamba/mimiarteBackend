@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.Extensions.Options;
 using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Services.Fulfillment;
@@ -57,7 +57,7 @@ namespace Mimiarte.Api.Services.Orders
                 var line = lines[index];
                 var artwork = line.ArtworkId is int id ? await _artworks.GetArtworkByIdAsync(id)
                     : !string.IsNullOrWhiteSpace(line.Slug) ? await _artworks.GetArtworkBySlugAsync(line.Slug) : null;
-                if (artwork == null || !artwork.IsPublished)
+                if (artwork == null || !artwork.IsOnSite)   // œuvre ou collection dépubliée : invendable
                 {
                     result.Add(new PricedLine(index, null, "Cette œuvre n’est plus disponible."));
                     continue;

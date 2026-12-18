@@ -87,7 +87,7 @@ namespace Mimiarte.Api.Services.Exhibitions
         {
             var collection = (await _collections.GetCollectionsAsync())
                 .FirstOrDefault(c => string.Equals(c.Slug, collectionSlug, StringComparison.OrdinalIgnoreCase));
-            if (collection == null) return Absent<PublicExhibitionView>(collectionSlug, "collection introuvable");
+            if (collection == null || !collection.IsPublished) return Absent<PublicExhibitionView>(collectionSlug, "collection introuvable");
 
             // Même source que GET api/artworks?collection=… : publiées seulement, FromPrice par OfferContext.
             var artworks = (await _artworkViews.GetArtworksAsync(collection.Id.ToString(), includeDrafts: false))

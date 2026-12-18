@@ -1,4 +1,4 @@
-using AutoMapper;
+﻿using AutoMapper;
 using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Request;
 using Mimiarte.Api.Services;
@@ -68,7 +68,7 @@ namespace Mimiarte.Api.Builders.impl
             => await VisibleAsync(await _artworkService.GetArtworkBySlugAsync(slug), includeDrafts);
 
         private async Task<ArtworkViewModel?> VisibleAsync(Artwork? artwork, bool includeDrafts)
-            => artwork == null || (!artwork.IsPublished && !includeDrafts) ? null : (await WithFromPricesAsync(new List<Artwork> { artwork }))[0];
+            => artwork == null || (!artwork.IsOnSite && !includeDrafts) ? null : (await WithFromPricesAsync(new List<Artwork> { artwork }))[0];
 
         /// <summary>
         /// Fiches publiques avec leur « À partir de » (FromPrice) : même calcul que GET …/offer (OfferContext.Build).

@@ -159,6 +159,14 @@ builder.Services.AddHostedService<AiGenerationWorker>();
 // Fabrication et livraison : fournisseurs interchangeables (section « Fulfillment »).
 // Ajouter un fournisseur = une classe IFulfillmentProvider enregistrée ici + sa correspondance de catalogue.
 builder.Services.Configure<FulfillmentOptions>(builder.Configuration.GetSection(FulfillmentOptions.Section));
+// Clé Printumo LIVE (Fulfillment:Printumo:LiveApiKey) : prise à la place de la clé sandbox SEULEMENT si Stripe est lui
+// aussi en clés live. Sinon un paiement de test (carte 4242…) lancerait une vraie impression facturée.
+builder.Services.PostConfigure<FulfillmentOptions>(o =>
+{
+    var stripeLive = (builder.Configuration[$"{Mimiarte.Api.Services.Orders.StripeOptions.Section}:SecretKey"] ?? string.Empty).Trim() is var k
+        && (k.StartsWith("sk_live_", StringComparison.Ordinal) || k.StartsWith("rk_live_", StringComparison.Ordinal));
+    PrintumoOptions.ApplyLiveKey(o.Printumo, stripeLive);
+});
 builder.Services.AddHttpClient<PrintumoFulfillmentProvider>();
 
 // Suivi des colis chez le transporteur (section « Tracking ») : DHL, UPS, FedEx par leurs API officielles ;

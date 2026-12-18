@@ -406,6 +406,10 @@ namespace Mimiarte.Dal.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("description");
 
+                    b.Property<bool>("IsPublished")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_published");
+
                     b.Property<bool>("IsShowcase")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -441,6 +445,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 1,
+                            IsPublished = true,
                             IsShowcase = false,
                             Name = "Abstrait",
                             Slug = "abstrait",
@@ -449,6 +454,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 2,
+                            IsPublished = true,
                             IsShowcase = false,
                             Name = "Portraits",
                             Slug = "portraits",
@@ -457,6 +463,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 3,
+                            IsPublished = true,
                             IsShowcase = false,
                             Name = "Nature",
                             Slug = "nature",
@@ -465,6 +472,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 4,
+                            IsPublished = true,
                             IsShowcase = false,
                             Name = "Urbain",
                             Slug = "urbain",
@@ -473,6 +481,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 5,
+                            IsPublished = true,
                             IsShowcase = false,
                             Name = "Minimaliste",
                             Slug = "minimaliste",
@@ -481,6 +490,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 6,
+                            IsPublished = true,
                             IsShowcase = false,
                             Name = "Coloré",
                             Slug = "colore",
@@ -489,6 +499,7 @@ namespace Mimiarte.Dal.Migrations
                         new
                         {
                             Id = 7,
+                            IsPublished = true,
                             IsShowcase = false,
                             Name = "Horizons",
                             Slug = "horizons",

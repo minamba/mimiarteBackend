@@ -12,6 +12,10 @@ namespace Mimiarte.Domain.Models
         public string? Technique { get; set; }
         public decimal? Price { get; set; }
         public bool IsPublished { get; set; }
+        /// <summary>Lecture seule : la collection de l'œuvre est en ligne. Faux : l'œuvre est cachée du public et invendable.</summary>
+        public bool CollectionPublished { get; set; } = true;
+        /// <summary>Visible et vendable sur le site public : l'œuvre ET sa collection sont en ligne.</summary>
+        public bool IsOnSite => IsPublished && CollectionPublished;
         public int? SortOrder { get; set; }
         public string? ImagePath { get; set; }
         public string? ImageAlt { get; set; }

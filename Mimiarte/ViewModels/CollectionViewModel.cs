@@ -13,7 +13,9 @@ namespace Mimiarte.Api.ViewModels
         public int ThemeCount { get; set; }
         public int ArtworkCount { get; set; }
         /// <summary>Mise en avant dans la grande section de l'accueil (« Vitrine »).</summary>
-        public bool IsShowcase { get; set; }   // œuvres publiées
+        public bool IsShowcase { get; set; }
+        /// <summary>En ligne sur le site (dépubliée : visible seulement dans l'admin).</summary>
+        public bool IsPublished { get; set; } = true;
         /// <summary>« À partir de » : plus petit « À partir de » de ses œuvres publiées ; null = aucune vendable.</summary>
         public decimal? FromPrice { get; set; }
     }

@@ -13,6 +13,8 @@ namespace Mimiarte.Domain.Models
         public DateTime? CreatedAt { get; set; }
         /// <summary>Mise en avant sur l'accueil (« Vitrine ») : une seule collection à la fois.</summary>
         public bool IsShowcase { get; set; }
+        /// <summary>En ligne sur le site. Dépubliée : invisible du public, ses œuvres aussi.</summary>
+        public bool IsPublished { get; set; } = true;
         public int ThemeCount { get; set; }   // lecture seule, calculé par le repository
         public int ArtworkCount { get; set; } // lecture seule : œuvres publiées
     }

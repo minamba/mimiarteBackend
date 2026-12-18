@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Mimiarte.Api.Builders;
 using Mimiarte.Api.Request;
@@ -27,9 +27,11 @@ namespace Mimiarte.Api.Controllers
 
         [HttpGet]
         [SwaggerResponse(200, "Liste des collections", typeof(IEnumerable<CollectionViewModel>))]
-        public async Task<IActionResult> GetCollections()
+        public async Task<IActionResult> GetCollections([FromQuery] bool includeDrafts = false)
         {
-            var list = (await _collectionBuilder.GetCollectionsAsync()).ToList();
+            // Collections dépubliées : seulement pour l'admin qui les demande (includeDrafts), jamais pour le public.
+            var all = includeDrafts && User.IsInRole(Roles.Admin);
+            var list = (await _collectionBuilder.GetCollectionsAsync()).Where(c => all || c.IsPublished).ToList();
             await LocalizeAsync(list);
             return Ok(list);
         }
@@ -42,10 +44,11 @@ namespace Mimiarte.Api.Controllers
         [HttpGet("{id:int}")]
         [SwaggerResponse(200, "Collection trouvée", typeof(CollectionViewModel))]
         [SwaggerResponse(404, "Collection introuvable")]
-        public async Task<IActionResult> GetCollectionById(int id)
+        public async Task<IActionResult> GetCollectionById(int id, [FromQuery] bool includeDrafts = false)
         {
             var collection = await _collectionBuilder.GetCollectionByIdAsync(id);
-            if (collection == null) return NotFound(new { message = "Collection introuvable." });
+            if (collection == null || (!collection.IsPublished && !(includeDrafts && User.IsInRole(Roles.Admin))))
+                return NotFound(new { message = "Collection introuvable." });
             await LocalizeAsync(new List<CollectionViewModel> { collection });
             return Ok(collection);
         }
@@ -177,6 +180,20 @@ namespace Mimiarte.Api.Controllers
             var service = HttpContext.RequestServices.GetRequiredService<Mimiarte.Domain.Services.ICollectionService>();
             if (!await service.SetShowcaseAsync(id, request.On)) return NotFound(new { message = "Collection introuvable." });
             return Ok(new { id, showcase = request.On });
+        }
+
+        public class PublishRequest { public bool On { get; set; } = true; }
+
+        /// <summary>Publier / dépublier la collection, comme une œuvre : dépubliée, elle et ses œuvres disparaissent du site.</summary>
+        [HttpPut("{id:int}/publish")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Collections)]
+        [SwaggerResponse(200, "Publication enregistrée")]
+        [SwaggerResponse(404, "Collection introuvable")]
+        public async Task<IActionResult> Publish(int id, [FromBody] PublishRequest request)
+        {
+            var service = HttpContext.RequestServices.GetRequiredService<Mimiarte.Domain.Services.ICollectionService>();
+            if (!await service.SetPublishedAsync(id, request.On)) return NotFound(new { message = "Collection introuvable." });
+            return Ok(new { id, published = request.On });
         }
 
         /// <summary>Ordre d'affichage des collections sur le site.</summary>
