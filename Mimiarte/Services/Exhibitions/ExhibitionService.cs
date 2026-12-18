@@ -165,6 +165,7 @@ namespace Mimiarte.Api.Services.Exhibitions
 
             var folder = $"expositions/{current.Code}";
             var url = await _files.SavePublicFileAsync(bytes!, folder, GlbSceneValidator.FileName(check.Sha256!), ct);
+            // Empreinte de la route publique remplacée pour cette URL : un fichier abîmé remplacé ne garde pas un sha faux.
             SceneDigests[url] = (check.Bytes, check.Sha256!);
             if (current.SceneKind != SceneKinds.Glb || current.SceneUrl != url)
             {

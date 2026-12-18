@@ -16,8 +16,8 @@ namespace Mimiarte.Api.Services
 
         /// <summary>
         /// Enregistre un fichier public DÉJÀ VALIDÉ sous un nom choisi par l'appelant (ex. scene-&lt;sha12&gt;.glb, le contenu
-        /// fait le nom) dans un sous-dossier (« expositions/CODE »). Fichier déjà présent avec la même taille : rien n'est
-        /// réécrit (idempotent). Retourne l'URL publique.
+        /// fait le nom) dans un sous-dossier (« expositions/CODE »). Fichier déjà présent au même sha256 : rien n'est réécrit
+        /// (idempotent) ; présent mais différent (abîmé, même taille possible) : remplacé. Retourne l'URL publique.
         /// </summary>
         Task<string> SavePublicFileAsync(byte[] content, string folder, string fileName, CancellationToken ct = default);
     }
@@ -92,7 +92,10 @@ namespace Mimiarte.Api.Services
             Directory.CreateDirectory(directory);
             var fullPath = Path.Combine(directory, safeName);
 
-            if (File.Exists(fullPath) && new FileInfo(fullPath).Length == content.LongLength)
+            // Sha256 avant de garder (contrôle d'Omar, 18/12) : la taille seule laisserait en place un fichier abîmé de même
+            // taille, dont le sha annoncé serait faux (le moteur se replierait sans bruit).
+            var exists = File.Exists(fullPath);
+            if (exists && await SameContentAsync(fullPath, content, ct))
             {
                 _logger.LogInformation("Fichier public déjà présent : {Folder}/{File} (aucune réécriture).", string.Join('/', parts), safeName);
             }
@@ -102,9 +105,20 @@ namespace Mimiarte.Api.Services
                 var temp = fullPath + ".partiel";
                 await File.WriteAllBytesAsync(temp, content, ct);
                 File.Move(temp, fullPath, overwrite: true);
-                _logger.LogInformation("Fichier public enregistré : {Folder}/{File} ({Size} octets).", string.Join('/', parts), safeName, content.LongLength);
+                if (exists)
+                    _logger.LogWarning("Fichier public abîmé remplacé : {Folder}/{File} ({Size} octets).", string.Join('/', parts), safeName, content.LongLength);
+                else
+                    _logger.LogInformation("Fichier public enregistré : {Folder}/{File} ({Size} octets).", string.Join('/', parts), safeName, content.LongLength);
             }
             return $"{_requestPath}/{string.Join('/', parts)}/{safeName}";
+        }
+
+        private static async Task<bool> SameContentAsync(string path, byte[] content, CancellationToken ct)
+        {
+            if (new FileInfo(path).Length != content.LongLength) return false;
+            await using var stream = File.OpenRead(path);
+            var onDisk = await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct);
+            return onDisk.AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(content));
         }
 
         public async Task<byte[]?> ReadImageAsync(string? publicUrl, CancellationToken ct = default)

@@ -99,6 +99,75 @@ namespace Mimiarte.Api.Tests.Exhibitions
             Assert.Equal(404, (await _service.UploadSceneAsync(999, bytes, GlbSceneValidator.ContentType, "test")).HttpStatus);
         }
 
+        // GLB fabriqué en mémoire : chunk JSON réécrit avec "asset":{"version":2} (nombre), longueurs recalculées.
+        private static byte[] AssetVersionNumber(byte[] glb)
+        {
+            var jsonLength = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(glb.AsSpan(12));
+            var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Encoding.UTF8.GetString(glb, 20, jsonLength))!.AsObject();
+            json["asset"] = new System.Text.Json.Nodes.JsonObject { ["version"] = 2 };
+            var js = System.Text.Encoding.UTF8.GetBytes(json.ToJsonString());
+            js = js.Concat(Enumerable.Repeat((byte)' ', (4 - js.Length % 4) % 4)).ToArray();
+            var rest = glb.AsSpan(20 + jsonLength).ToArray();
+            var outBytes = new byte[20 + js.Length + rest.Length];
+            glb.AsSpan(0, 8).CopyTo(outBytes);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(outBytes.AsSpan(8), (uint)outBytes.Length);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(outBytes.AsSpan(12), (uint)js.Length);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(outBytes.AsSpan(16), 0x4E4F534A);
+            js.CopyTo(outBytes.AsSpan(20));
+            rest.CopyTo(outBytes.AsSpan(20 + js.Length));
+            return outBytes;
+        }
+
+        // Réserve 1 d'Omar (18/12) : asset.version numérique → POST 400 SCENE_INVALIDE au message exact, jamais 500.
+        [Fact]
+        public async Task Post_scene_json_mal_type_400_SCENE_INVALIDE_pas_500_rien_ecrit()
+        {
+            var id = await DedicatedAsync();
+            var bad = AssetVersionNumber(Fixture("scene-minimale.glb"));
+            var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+            http.Request.ContentType = GlbSceneValidator.ContentType;
+            http.Request.Body = new MemoryStream(bad);
+            var controller = new Mimiarte.Api.Controllers.ExhibitionsController(_service)
+            {
+                ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = http },
+            };
+            var result = Assert.IsType<Microsoft.AspNetCore.Mvc.ObjectResult>(await controller.UploadScene(id));
+            Assert.Equal(400, result.StatusCode);
+            var body = System.Text.Json.JsonSerializer.SerializeToElement(result.Value);
+            Assert.Equal(ExhibitionErrors.SceneInvalid, body.GetProperty("code").GetString());
+            Assert.Equal("SCENE_INVALIDE", body.GetProperty("code").GetString());
+            Assert.Equal("asset.version : texte attendu.", body.GetProperty("message").GetString());
+            Assert.False(Directory.Exists(Path.Combine(_dir, "expositions")));
+            Assert.Equal(SceneKinds.Procedural, _kit.Repo.Rows.Single(x => x.Id == id).SceneKind);
+        }
+
+        // Remarque d'Omar (18/12) : un fichier abîmé de MÊME taille doit être remplacé (sha256, pas la taille) ; l'empreinte
+        // de la route publique doit redevenir juste (cache vidé comme après un redémarrage, puis renvoi).
+        [Fact]
+        public async Task Fichier_abime_meme_taille_reecrit_et_sha_public_juste_ensuite()
+        {
+            var id = await DedicatedAsync();
+            var bytes = Fixture("scene-minimale.glb");
+            const string sha = "8fdea15d3e60bbb2ef5050e6cac10f2e34554ec5082642d68780e20c2c36a49a";
+            Assert.True((await _service.UploadSceneAsync(id, bytes, GlbSceneValidator.ContentType, "test")).Ok);
+            Assert.True((await _service.PublishAsync(id, "test")).Ok);
+            var file = Path.Combine(_dir, "expositions", "EXPO-TEST-E4", "scene-8fdea15d3e60.glb");
+            var damaged = (byte[])bytes.Clone();
+            damaged[^1] ^= 0xFF;                                  // 1 octet changé, même taille
+            await File.WriteAllBytesAsync(file, damaged);
+            var digests = (System.Collections.IDictionary)typeof(ExhibitionService)
+                .GetField("SceneDigests", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+            digests.Remove("/media/expositions/EXPO-TEST-E4/scene-8fdea15d3e60.glb");   // redémarrage : empreinte recalculée du disque
+            Assert.NotEqual(sha, (await _service.ResolveForCollectionAsync("horizons")).Value!.Exhibition.Scene!.Sha256);
+
+            var again = await _service.UploadSceneAsync(id, bytes, GlbSceneValidator.ContentType, "test");
+            Assert.True(again.Ok, again.Message);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(file));                     // réécrit
+            Assert.False(File.Exists(file + ".partiel"));
+            Assert.Equal(sha, (await _service.ResolveForCollectionAsync("horizons")).Value!.Exhibition.Scene!.Sha256);
+            Assert.Equal(sha, GlbSceneValidator.Sha256Hex(await File.ReadAllBytesAsync(file)));
+        }
+
         [Fact]
         public async Task Delete_retour_au_procedural_fichier_garde()
         {
