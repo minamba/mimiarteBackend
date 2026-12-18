@@ -330,22 +330,9 @@ var publicPath = builder.Configuration["Storage:PublicPath"];
 if (!string.IsNullOrWhiteSpace(publicPath))
 {
     Directory.CreateDirectory(publicPath);
-    var mediaRequestPath = builder.Configuration["Storage:PublicRequestPath"] ?? "/media";
-    app.UseStaticFiles(new StaticFileOptions
-    {
-        FileProvider = new PhysicalFileProvider(publicPath),
-        RequestPath = mediaRequestPath,
-        // Images publiques : toujours lisibles par le site, même sans en-tête Origin.
-        // Sinon, une image affichée d'abord dans une page (sans CORS) est mise en cache sans cet en-tête,
-        // puis refusée quand l'exposition 3D (WebGL) la redemande en CORS : le tableau reste blanc.
-        OnPrepareResponse = ctx =>
-        {
-            if (!ctx.Context.Response.Headers.ContainsKey("Access-Control-Allow-Origin"))
-                ctx.Context.Response.Headers["Access-Control-Allow-Origin"] = "*";
-            // Cache long seulement pour les fichiers versionnés (vignettes, noms GUID) ; court sinon (MediaCachePolicy).
-            ctx.Context.Response.Headers["Cache-Control"] = Mimiarte.Api.Services.Media.MediaCachePolicy.For(ctx.Context.Request.Path.Value, mediaRequestPath);
-        },
-    });
+    // Options dans MediaStaticFiles (testées) : CORS ouvert pour l'exposition 3D, Cache-Control selon MediaCachePolicy.
+    app.UseStaticFiles(Mimiarte.Api.Services.Media.MediaStaticFiles.Options(publicPath,
+        builder.Configuration["Storage:PublicRequestPath"] ?? "/media"));
 }
 var privatePath = builder.Configuration["Storage:PrivatePath"];
 if (!string.IsNullOrWhiteSpace(privatePath))
