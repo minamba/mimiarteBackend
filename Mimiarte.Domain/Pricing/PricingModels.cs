@@ -132,7 +132,14 @@ namespace Mimiarte.Domain.Pricing
         IReadOnlyList<OfferSupport> Supports,
         IReadOnlyList<OfferPrice> Prices,
         OfferPrice? Reference,
-        bool FreeShipping);
+        bool FreeShipping)
+    {
+        /// <summary>
+        /// « À partir de » : le plus petit prix réellement proposé (toutes combinaisons de l'offre), null si rien
+        /// n'est vendable. Peut être inférieur au prix de base (ex. toile sans cadre moins chère que le papier encadré).
+        /// </summary>
+        public decimal? FromPrice => Prices.Count == 0 ? null : Prices.Min(p => p.Price);
+    }
 }
 
 namespace Mimiarte.Domain.Pricing

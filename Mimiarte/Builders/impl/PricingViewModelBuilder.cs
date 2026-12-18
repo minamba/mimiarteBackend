@@ -22,12 +22,14 @@ namespace Mimiarte.Api.Builders.impl
         private readonly PriceImportScheduler _scheduler;
         private readonly IFiscalProfileRepository _fiscal;
         private readonly PricingSettingsProvider _provider;
+        private readonly IOfferCalculator _offers;
         private readonly ILogger<PricingViewModelBuilder> _logger;
 
         public PricingViewModelBuilder(IArtworkService artworks, IPricingService pricing, IFulfillmentProviderResolver providers,
             IEnumerable<IFulfillmentPriceSource> priceSources, IOptionsSnapshot<FulfillmentOptions> fulfillment,
-            IOptionsSnapshot<PricingOptions> settings, PriceImportScheduler scheduler, IFiscalProfileRepository fiscal, PricingSettingsProvider provider, ILogger<PricingViewModelBuilder> logger)
+            IOptionsSnapshot<PricingOptions> settings, PriceImportScheduler scheduler, IFiscalProfileRepository fiscal, PricingSettingsProvider provider, IOfferCalculator offers, ILogger<PricingViewModelBuilder> logger)
         {
+            _offers = offers;
             _scheduler = scheduler;
             _artworks = artworks;
             _pricing = pricing;
@@ -93,13 +95,10 @@ namespace Mimiarte.Api.Builders.impl
             var artwork = await _artworks.GetArtworkBySlugAsync(slug);
             if (artwork == null || !artwork.IsPublished) return null;
 
-            var costs = await _pricing.GetCostsAsync(ProviderName);
-            var provider = _providers.Get(ProviderName);
-            var ratio = artwork.ImageWidth is > 0 && artwork.ImageHeight is > 0 ? (double)artwork.ImageWidth.Value / artwork.ImageHeight.Value : 0;
-            var (live, _) = await SettingsAsync();
-            var offer = PricingEngine.BuildOffer(artwork.Price, ratio, MimiarteCatalog.Supports, costs, live,
-                spec => provider?.Supports(spec) ?? true, PrintPixels(artwork));
-            if (costs.Count == 0) _logger.LogWarning("Aucun coût pour le fournisseur {Provider} : importez la grille de tarifs.", ProviderName);
+            // Même calcul que le panier (OrderPricer) et que le « À partir de » des listes : OfferContext.Build.
+            var context = await _offers.LoadAsync();
+            var offer = context.Build(artwork);
+            if (context.Costs.Count == 0) _logger.LogWarning("Aucun coût pour le fournisseur {Provider} : importez la grille de tarifs.", ProviderName);
             return ToViewModel(offer);
         }
 
@@ -146,12 +145,6 @@ namespace Mimiarte.Api.Builders.impl
                 costs = costs.Select(ToViewModel),
             };
         }
-
-        /// <summary>Fichier qui sera imprimé : le fichier HD s'il existe, sinon l'image du site.</summary>
-        private static (int, int)? PrintPixels(Domain.Models.Artwork a)
-            => a.PrintWidth is > 0 && a.PrintHeight is > 0 ? (a.PrintWidth.Value, a.PrintHeight.Value)
-             : a.ImageWidth is > 0 && a.ImageHeight is > 0 ? (a.ImageWidth.Value, a.ImageHeight.Value)
-             : null;
 
         public async Task<object> GetAdviceAsync(double ratio, decimal? price, int? width = null, int? height = null, bool hd = false)
         {

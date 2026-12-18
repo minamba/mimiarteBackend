@@ -184,7 +184,8 @@ namespace Mimiarte.Api.Services.Seo
                 : Texts.T(lang, "{title} : tirage d’art ou toile, encadré et fabriqué à la demande par Mimiarte.", ("title", title)));
             var image = _urls.Media(art.ImagePath);
             var url = Absolute($"/artworks/{art.Slug}", lang);
-            var price = art.Price?.ToString("0.00", CultureInfo.InvariantCulture);
+            // « À partir de » et lowPrice : plus petit prix réellement proposé (FromPrice, même calcul que l'offre), jamais le prix de base.
+            var price = art.FromPrice?.ToString("0.00", CultureInfo.InvariantCulture);
 
             var product = new Dictionary<string, object?>
             {
@@ -222,7 +223,7 @@ namespace Mimiarte.Api.Services.Seo
                     ? $"<p><a href=\"{E(Href(lang, $"/collections/{art.CollectionSlug}"))}\">{E(Texts.T(lang, "Collection {name}", ("name", collection)))}</a></p>" : "")
                 .Append(image != null ? $"<img src=\"{E(image)}\" alt=\"{E(art.ImageAlt ?? title)}\" width=\"{art.ImageWidth}\" height=\"{art.ImageHeight}\">" : "")
                 .Append(string.IsNullOrWhiteSpace(art.Description) ? "" : $"<p>{E(art.Description)}</p>")
-                .Append(art.Price != null ? $"<p>{E(Texts.T(lang, "À partir de {price}", ("price", OrderEmails.Money((long)Math.Round(art.Price.Value * 100), "EUR", lang))))}</p>" : "")
+                .Append(art.FromPrice != null ? $"<p>{E(Texts.T(lang, "À partir de {price}", ("price", OrderEmails.Money((long)Math.Round(art.FromPrice.Value * 100), "EUR", lang))))}</p>" : "")
                 .Append(Section(Texts.T(lang, "Dans la même collection"), c.Artworks.Where(a => a.CollectionId == art.CollectionId && a.Id != art.Id)
                     .Take(8).Select(a => (Href(lang, $"/artworks/{a.Slug}"), a.Title ?? a.Slug!))))
                 .ToString();

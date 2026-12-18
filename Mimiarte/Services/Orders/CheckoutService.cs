@@ -29,6 +29,7 @@ namespace Mimiarte.Api.Services.Orders
         private readonly ICustomerRepository _customers;
         private readonly ISiteModeRepository _siteModes;
         private readonly IPaymentGateway _payments;
+        private readonly IPaymentGate _gate;
         private readonly OrderWorkflow _workflow;
         private readonly SiteUrls _urls;
         private readonly IOptionsSnapshot<OrderOptions> _options;
@@ -38,7 +39,7 @@ namespace Mimiarte.Api.Services.Orders
         private readonly Mimiarte.Api.Services.Translations.TranslationService? _translations;
 
         public CheckoutService(IOrderPricer pricer, IOrderRepository orders, ICustomerRepository customers, ISiteModeRepository siteModes,
-            IPaymentGateway payments, OrderWorkflow workflow, SiteUrls urls, IOptionsSnapshot<OrderOptions> options,
+            IPaymentGateway payments, IPaymentGate gate, OrderWorkflow workflow, SiteUrls urls, IOptionsSnapshot<OrderOptions> options,
             IWebHostEnvironment env, ILogger<CheckoutService> logger,
             Mimiarte.Api.Services.Translations.TranslationService? translations = null)
         {
@@ -48,6 +49,7 @@ namespace Mimiarte.Api.Services.Orders
             _customers = customers;
             _siteModes = siteModes;
             _payments = payments;
+            _gate = gate;
             _workflow = workflow;
             _urls = urls;
             _options = options;
@@ -127,7 +129,11 @@ namespace Mimiarte.Api.Services.Orders
 
         public async Task<OperationResult<CheckoutResult>> CreateAsync(CheckoutRequest request, CustomerIdentity? identity)
         {
-            // 1. La boutique accepte-t-elle les commandes ? (contrôle serveur, quel que soit l'affichage)
+            // 1. Maintenance : aucun paiement, pour personne (administrateurs compris). Garde unique : IPaymentGate.
+            if (await _gate.IsSuspendedAsync())
+                return OperationResult<CheckoutResult>.Conflict(PaymentGateRules.Message, PaymentGateRules.Code);
+
+            // 1 bis. La boutique accepte-t-elle les commandes ? (contrôle serveur, quel que soit l'affichage)
             var site = await _siteModes.GetCurrentAsync();
             if (!SiteModes.CanBuy(site?.Mode ?? SiteModes.Open))
                 return OperationResult<CheckoutResult>.Conflict(site?.Message is { Length: > 0 } m ? m : "Les commandes sont momentanément suspendues. Revenez très bientôt !");
@@ -247,6 +253,8 @@ namespace Mimiarte.Api.Services.Orders
         public async Task<OperationResult<Order>> TestPaymentAsync(TestPaymentRequest request)
         {
             if (!_env.IsDevelopment()) return OperationResult<Order>.NotFound("Introuvable.");
+            // Maintenance : pas de paiement simulé non plus (la commande reste en attente de paiement).
+            if (await _gate.IsSuspendedAsync()) return OperationResult<Order>.Conflict(PaymentGateRules.Message, PaymentGateRules.Code);
             var order = await _orders.GetByTrackingTokenAsync(request.Token);
             if (order == null || !string.Equals(order.Number, request.Number?.Trim(), StringComparison.OrdinalIgnoreCase))
                 return OperationResult<Order>.NotFound("Commande introuvable.");

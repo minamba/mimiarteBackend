@@ -1,4 +1,5 @@
 using AutoMapper;
+using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Request;
 using Mimiarte.Api.Services;
 using Mimiarte.Api.Utils;
@@ -14,10 +15,13 @@ namespace Mimiarte.Api.Builders.impl
         private readonly ICollectionService _collectionService;
         private readonly IArtworkService _artworkService;
         private readonly IFileStorageService _storage;
+        private readonly IOfferCalculator _offers;
         private readonly ILogger<CollectionViewModelBuilder> _logger;
 
-        public CollectionViewModelBuilder(IMapper mapper, ICollectionService collectionService, IArtworkService artworkService, IFileStorageService storage, ILogger<CollectionViewModelBuilder> logger)
+        public CollectionViewModelBuilder(IMapper mapper, ICollectionService collectionService, IArtworkService artworkService, IFileStorageService storage,
+            IOfferCalculator offers, ILogger<CollectionViewModelBuilder> logger)
         {
+            _offers = offers ?? throw new ArgumentNullException(nameof(offers));
             _artworkService = artworkService ?? throw new ArgumentNullException(nameof(artworkService));
             _storage = storage ?? throw new ArgumentNullException(nameof(storage));
             _mapper = mapper ?? throw new ArgumentNullException(nameof(mapper));
@@ -28,13 +32,31 @@ namespace Mimiarte.Api.Builders.impl
         public async Task<IEnumerable<CollectionViewModel>> GetCollectionsAsync()
         {
             var collections = await _collectionService.GetCollectionsAsync();
-            return _mapper.Map<IEnumerable<CollectionViewModel>>(collections);
+            var views = _mapper.Map<IEnumerable<CollectionViewModel>>(collections).ToList();
+            await WithFromPricesAsync(views);
+            return views;
         }
 
         public async Task<CollectionViewModel?> GetCollectionByIdAsync(int id)
         {
             var collection = await _collectionService.GetCollectionByIdAsync(id);
-            return collection == null ? null : _mapper.Map<CollectionViewModel>(collection);
+            if (collection == null) return null;
+            var view = _mapper.Map<CollectionViewModel>(collection);
+            await WithFromPricesAsync(new List<CollectionViewModel> { view });
+            return view;
+        }
+
+        /// <summary>
+        /// « À partir de » de chaque collection = plus petit « À partir de » de ses œuvres publiées (OfferContext).
+        /// Une seule lecture des œuvres publiées et des coûts pour toutes les collections.
+        /// </summary>
+        private async Task WithFromPricesAsync(List<CollectionViewModel> views)
+        {
+            if (views.Count == 0) return;
+            var published = (await _artworkService.GetArtworksAsync(null, false)).Where(a => a.IsPublished).ToList();
+            var offers = await _offers.LoadAsync();
+            var byCollection = published.GroupBy(a => a.CollectionId).ToDictionary(g => g.Key, g => offers.MinFromPrice(g));
+            foreach (var view in views) view.FromPrice = byCollection.GetValueOrDefault(view.Id);
         }
 
         public async Task<OperationResult<CollectionViewModel>> AddCollectionAsync(CollectionRequest model)

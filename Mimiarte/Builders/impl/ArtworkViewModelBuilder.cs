@@ -1,4 +1,5 @@
 using AutoMapper;
+using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Request;
 using Mimiarte.Api.Services;
 using Mimiarte.Api.Services.PrintFiles;
@@ -21,11 +22,14 @@ namespace Mimiarte.Api.Builders.impl
         private readonly IFileStorageService _storage;
         private readonly IPrintFileStorage _printFiles;
         private readonly IPrintFileLinkService _printLinks;
+        private readonly IOfferCalculator _offers;
         private readonly ILogger<ArtworkViewModelBuilder> _logger;
 
         public ArtworkViewModelBuilder(IMapper mapper, IArtworkService artworkService, ICollectionService collectionService,
-            IFileStorageService storage, IPrintFileStorage printFiles, IPrintFileLinkService printLinks, ILogger<ArtworkViewModelBuilder> logger)
+            IFileStorageService storage, IPrintFileStorage printFiles, IPrintFileLinkService printLinks, IOfferCalculator offers,
+            ILogger<ArtworkViewModelBuilder> logger)
         {
+            _offers = offers ?? throw new ArgumentNullException(nameof(offers));
             _printFiles = printFiles ?? throw new ArgumentNullException(nameof(printFiles));
             _printLinks = printLinks ?? throw new ArgumentNullException(nameof(printLinks));
             _mapper = mapper ?? throw new ArgumentNullException(nameof(mapper));
@@ -50,17 +54,30 @@ namespace Mimiarte.Api.Builders.impl
                     collectionId = match.Id;
                 }
             }
-            return _mapper.Map<IEnumerable<ArtworkViewModel>>(await _artworkService.GetArtworksAsync(collectionId, includeDrafts));
+            return await WithFromPricesAsync((await _artworkService.GetArtworksAsync(collectionId, includeDrafts)).ToList());
         }
 
         public async Task<ArtworkViewModel?> GetArtworkByIdAsync(int id, bool includeDrafts)
-            => Visible(await _artworkService.GetArtworkByIdAsync(id), includeDrafts);
+            => await VisibleAsync(await _artworkService.GetArtworkByIdAsync(id), includeDrafts);
 
         public async Task<ArtworkViewModel?> GetArtworkBySlugAsync(string slug, bool includeDrafts)
-            => Visible(await _artworkService.GetArtworkBySlugAsync(slug), includeDrafts);
+            => await VisibleAsync(await _artworkService.GetArtworkBySlugAsync(slug), includeDrafts);
 
-        private ArtworkViewModel? Visible(Artwork? artwork, bool includeDrafts)
-            => artwork == null || (!artwork.IsPublished && !includeDrafts) ? null : _mapper.Map<ArtworkViewModel>(artwork);
+        private async Task<ArtworkViewModel?> VisibleAsync(Artwork? artwork, bool includeDrafts)
+            => artwork == null || (!artwork.IsPublished && !includeDrafts) ? null : (await WithFromPricesAsync(new List<Artwork> { artwork }))[0];
+
+        /// <summary>
+        /// Fiches publiques avec leur « À partir de » (FromPrice) : même calcul que GET …/offer (OfferContext.Build).
+        /// Coûts et réglages lus une seule fois pour toute la liste (pas de requête par œuvre).
+        /// </summary>
+        private async Task<List<ArtworkViewModel>> WithFromPricesAsync(List<Artwork> artworks)
+        {
+            var views = artworks.Select(a => _mapper.Map<ArtworkViewModel>(a)).ToList();
+            if (artworks.Count == 0) return views;
+            var offers = await _offers.LoadAsync();
+            for (var i = 0; i < artworks.Count; i++) views[i].FromPrice = offers.FromPrice(artworks[i]);
+            return views;
+        }
 
         public async Task<OperationResult<ArtworkViewModel>> AddArtworkAsync(ArtworkRequest request)
         {

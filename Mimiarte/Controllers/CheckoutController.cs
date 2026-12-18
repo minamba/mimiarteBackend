@@ -36,7 +36,7 @@ namespace Mimiarte.Api.Controllers
         [HttpPost]
         [SwaggerResponse(200, "Commande créée : adresse de la page de paiement (Stripe, ou paiement de test en développement)")]
         [SwaggerResponse(400, "Panier ou coordonnées invalides")]
-        [SwaggerResponse(409, "Achats suspendus (mode du site) ou paiement indisponible")]
+        [SwaggerResponse(409, "Achats suspendus (mode du site), paiement indisponible, ou maintenance (code PAIEMENT_MAINTENANCE)")]
         public async Task<IActionResult> Create([FromBody] CheckoutRequest request)
         {
             try
@@ -51,7 +51,7 @@ namespace Mimiarte.Api.Controllers
                         redirectUrl = result.Value.RedirectUrl,
                         paymentMode = result.Value.PaymentMode,
                     }),
-                    OperationStatus.Conflict => Conflict(new { message = result.Message }),
+                    OperationStatus.Conflict => Conflict(new { code = result.Code, message = result.Message }),
                     _ => BadRequest(new { message = result.Message }),
                 };
             }
@@ -72,6 +72,7 @@ namespace Mimiarte.Api.Controllers
             {
                 OperationStatus.Success => Ok(new { number = result.Value!.Number, status = result.Value.Status }),
                 OperationStatus.NotFound => NotFound(new { message = result.Message }),
+                OperationStatus.Conflict => Conflict(new { code = result.Code, message = result.Message }),
                 _ => BadRequest(new { message = result.Message }),
             };
         }

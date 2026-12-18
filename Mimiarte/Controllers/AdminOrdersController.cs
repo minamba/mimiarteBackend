@@ -148,6 +148,9 @@ namespace Mimiarte.Api.Controllers
             {
                 OperationStatus.Success => Ok(View(fresh!)),
                 OperationStatus.NotFound => NotFound(new { message = result.Message }),
+                // Maintenance : 409 avec le code, pour que l'admin affiche clairement pourquoi rien n'est parti.
+                OperationStatus.Conflict when result.Code == PaymentGateRules.Code
+                    => Conflict(new { code = result.Code, message = result.Message, order = fresh == null ? null : View(fresh) }),
                 _ => BadRequest(new { message = result.Message, order = fresh == null ? null : View(fresh) }),
             };
         }

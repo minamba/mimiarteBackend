@@ -25,6 +25,7 @@ namespace Mimiarte.Api.Services.Orders
         private readonly IArtworkService _artworks;
         private readonly IEmailService _email;
         private readonly IPaymentGateway _payments;
+        private readonly IPaymentGate _gate;
         private readonly SiteUrls _urls;
         private readonly IOptionsSnapshot<OrderOptions> _options;
         private readonly ILogger<OrderWorkflow> _logger;
@@ -37,7 +38,7 @@ namespace Mimiarte.Api.Services.Orders
         private readonly Mimiarte.Api.Services.Translations.TranslationService? _translations;
 
         public OrderWorkflow(IOrderRepository orders, IFulfillmentProviderResolver providers, IPrintFileLinkService links,
-            IArtworkService artworks, IEmailService email, IPaymentGateway payments, SiteUrls urls,
+            IArtworkService artworks, IEmailService email, IPaymentGateway payments, IPaymentGate gate, SiteUrls urls,
             IOptionsSnapshot<OrderOptions> options, ILogger<OrderWorkflow> logger,
             Mimiarte.Api.Services.Emails.IEmailRecipientFilter? recipients = null,
             Mimiarte.Domain.Services.ICustomerService? customers = null,
@@ -58,6 +59,7 @@ namespace Mimiarte.Api.Services.Orders
             _artworks = artworks;
             _email = email;
             _payments = payments;
+            _gate = gate;
             _urls = urls;
             _options = options;
             _logger = logger;
@@ -203,6 +205,20 @@ namespace Mimiarte.Api.Services.Orders
         {
             if (order.Status is not (OrderStatuses.Confirmed or OrderStatuses.Incident))
                 return OperationResult<Order>.Invalid("Seule une commande payée, pas encore partie en fabrication (ou en incident), peut être envoyée au fabricant.");
+
+            // Maintenance : rien ne part chez le fabricant (envoi automatique après paiement ET bouton « Renvoyer »).
+            // La commande payée reste « confirmée », avec un point d'attention : l'équipe la renvoie après la réouverture.
+            if (await _gate.IsSuspendedAsync())
+            {
+                if (order.Attention != PaymentGateRules.SubmitSuspended)
+                {
+                    order.Attention = PaymentGateRules.SubmitSuspended;
+                    Log(order, null, PaymentGateRules.SubmitSuspended, author);
+                    await _orders.UpdateAsync(order);
+                }
+                _logger.LogWarning("Commande {Number} : envoi au fabricant suspendu (maintenance).", order.Number);
+                return OperationResult<Order>.Conflict(PaymentGateRules.SubmitSuspended, PaymentGateRules.Code);
+            }
 
             // Le fabricant n'a pas d'anti-doublon (pas de clé d'idempotence chez Printumo) : après un envoi resté sans
             // réponse, la commande a peut-être été créée. On ne renvoie qu'après vérification confirmée par l'équipe.
@@ -548,6 +564,9 @@ namespace Mimiarte.Api.Services.Orders
             {
                 if (status != OrderStatuses.Confirmed)
                     return OperationResult<Order>.Invalid("Commande non payée : simulez d’abord « Commande confirmée ».");
+                // Valider à la main une commande non payée = un paiement : interdit en maintenance (admin compris).
+                if (await _gate.IsSuspendedAsync())
+                    return OperationResult<Order>.Conflict(PaymentGateRules.Message, PaymentGateRules.Code);
                 await ConfirmPaymentAsync(order, null, author, "(avancement simulé depuis l’admin)");
                 return OperationResult<Order>.Ok((await _orders.GetByIdAsync(order.Id))!);
             }

@@ -11,6 +11,8 @@ namespace Mimiarte.Api.ViewModels
         public string? Description { get; set; }
         public string? Technique { get; set; }
         public decimal? Price { get; set; }
+        /// <summary>« À partir de » : plus petit prix réellement proposé par l'offre (même calcul que GET …/offer) ; null = pas vendable.</summary>
+        public decimal? FromPrice { get; set; }
         public bool IsPublished { get; set; }
         public int? SortOrder { get; set; }
         public string? ImagePath { get; set; }

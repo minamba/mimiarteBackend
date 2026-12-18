@@ -26,7 +26,7 @@ namespace Mimiarte.Api.Services.Orders
 
     /// <summary>
     /// Recalcule chaque ligne avec l'offre réelle de l'œuvre : même calcul que la fiche œuvre
-    /// (PricingViewModelBuilder.GetOfferAsync → PricingEngine.BuildOffer), donc même prix que celui affiché.
+    /// (OfferContext.Build, partagé avec PricingViewModelBuilder.GetOfferAsync), donc même prix que celui affiché.
     /// Une combinaison absente de l'offre (format retiré, œuvre dépubliée, fournisseur incapable…) est refusée.
     /// </summary>
     public class OrderPricer : IOrderPricer
@@ -34,18 +34,13 @@ namespace Mimiarte.Api.Services.Orders
         private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
 
         private readonly IArtworkService _artworks;
-        private readonly IPricingService _pricing;
-        private readonly IFulfillmentProviderResolver _providers;
-        private readonly IOptionsSnapshot<FulfillmentOptions> _fulfillment;
+        private readonly IOfferCalculator _offers;
         private readonly PricingSettingsProvider _settings;
 
-        public OrderPricer(IArtworkService artworks, IPricingService pricing, IFulfillmentProviderResolver providers,
-            IOptionsSnapshot<FulfillmentOptions> fulfillment, PricingSettingsProvider settings)
+        public OrderPricer(IArtworkService artworks, IOfferCalculator offers, PricingSettingsProvider settings)
         {
             _artworks = artworks;
-            _pricing = pricing;
-            _providers = providers;
-            _fulfillment = fulfillment;
+            _offers = offers;
             _settings = settings;
         }
 
@@ -53,10 +48,7 @@ namespace Mimiarte.Api.Services.Orders
 
         public async Task<IReadOnlyList<PricedLine>> PriceAsync(IReadOnlyList<CheckoutLine> lines)
         {
-            var providerName = _fulfillment.Value.Provider;
-            var costs = await _pricing.GetCostsAsync(providerName);
-            var provider = _providers.Get(providerName);
-            var (settings, _, _) = await _settings.GetAsync();
+            var context = await _offers.LoadAsync();   // même calcul que la fiche œuvre (OfferContext.Build)
             var offers = new Dictionary<int, (Domain.Models.Artwork Artwork, ArtworkOffer Offer)>();
             var result = new List<PricedLine>();
 
@@ -73,10 +65,7 @@ namespace Mimiarte.Api.Services.Orders
 
                 if (!offers.TryGetValue(artwork.Id, out var cached))
                 {
-                    var ratio = artwork.ImageWidth is > 0 && artwork.ImageHeight is > 0 ? (double)artwork.ImageWidth.Value / artwork.ImageHeight.Value : 0;
-                    var offer = PricingEngine.BuildOffer(artwork.Price, ratio, MimiarteCatalog.Supports, costs, settings,
-                        spec => provider?.Supports(spec) ?? true, PrintPixels(artwork));
-                    cached = (artwork, offer);
+                    cached = (artwork, context.Build(artwork));
                     offers[artwork.Id] = cached;
                 }
 
@@ -127,10 +116,5 @@ namespace Mimiarte.Api.Services.Orders
             => $"{(size.WidthMm / 10m).ToString("0.#", Fr)} × {(size.HeightMm / 10m).ToString("0.#", Fr)} cm";
 
         private static string Lower(string s) => s.Length == 0 ? s : char.ToLower(s[0], Fr) + s[1..];
-
-        private static (int, int)? PrintPixels(Domain.Models.Artwork a)
-            => a.PrintWidth is > 0 && a.PrintHeight is > 0 ? (a.PrintWidth.Value, a.PrintHeight.Value)
-             : a.ImageWidth is > 0 && a.ImageHeight is > 0 ? (a.ImageWidth.Value, a.ImageHeight.Value)
-             : null;
     }
 }

@@ -181,6 +181,7 @@ builder.Services.AddScoped<IPrintCostRepository, PrintCostRepository>();
 builder.Services.AddScoped<IFiscalProfileRepository, FiscalProfileRepository>();
 builder.Services.AddScoped<ISiteModeRepository, SiteModeRepository>();
 builder.Services.AddScoped<Mimiarte.Api.Pricing.PricingSettingsProvider>();
+builder.Services.AddScoped<Mimiarte.Api.Pricing.IOfferCalculator, Mimiarte.Api.Pricing.OfferCalculator>();
 builder.Services.AddScoped<IPricingService, PricingService>();
 builder.Services.AddScoped<IPricingViewModelBuilder, PricingViewModelBuilder>();
 // Mise à jour hebdomadaire des coûts fournisseur (+ au démarrage si la grille est vide).
@@ -243,6 +244,7 @@ builder.Services.AddScoped<IOrderRepository>(sp => new Mimiarte.Api.Services.Not
 builder.Services.AddSingleton<Mimiarte.Api.Services.Orders.SiteUrls>();
 builder.Services.AddScoped<Mimiarte.Api.Services.Orders.IPaymentGateway, Mimiarte.Api.Services.Orders.StripePaymentGateway>();
 builder.Services.AddScoped<Mimiarte.Api.Services.Orders.IOrderPricer, Mimiarte.Api.Services.Orders.OrderPricer>();
+builder.Services.AddScoped<Mimiarte.Api.Services.Orders.IPaymentGate, Mimiarte.Api.Services.Orders.SiteModePaymentGate>();
 builder.Services.AddScoped<Mimiarte.Api.Services.Orders.OrderWorkflow>();
 builder.Services.AddScoped<Mimiarte.Api.Services.Orders.CheckoutService>();
 builder.Services.AddHostedService<Mimiarte.Api.Services.Orders.OrderStatusSyncService>();
