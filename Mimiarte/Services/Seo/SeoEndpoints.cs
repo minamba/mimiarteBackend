@@ -24,6 +24,7 @@ namespace Mimiarte.Api.Services.Seo
                     "User-agent: *\n"
                     + "Disallow: /admin\n"
                     + "Disallow: /auth\n"
+                    + "Disallow: /apercu-exposition\n"
                     + "Allow: /\n\n"
                     + $"Sitemap: {urls.Site}/sitemap.xml\n",
                     "text/plain; charset=utf-8"));

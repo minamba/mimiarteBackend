@@ -63,6 +63,7 @@ namespace Mimiarte.Dal.Entities
                 entity.HasKey(e => e.CollectionId);
 
                 entity.Property(e => e.CollectionId).ValueGeneratedNever().HasColumnName("collection_id");
+                entity.Property(e => e.ExhibitionId).HasColumnName("exhibition_id");
                 entity.Property(e => e.SettingsJson).HasColumnType("text").IsRequired().HasColumnName("settings_json");
                 entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
 
@@ -71,6 +72,11 @@ namespace Mimiarte.Dal.Entities
                     .WithMany()
                     .HasForeignKey(e => e.CollectionId)
                     .OnDelete(DeleteBehavior.Cascade);
+                // Exposition choisie : partageable entre collections ; supprimée → retour à la règle automatique.
+                entity.HasOne(e => e.Exhibition)
+                    .WithMany()
+                    .HasForeignKey(e => e.ExhibitionId)
+                    .OnDelete(DeleteBehavior.SetNull);
             });
         }
     }

@@ -65,6 +65,26 @@ namespace Mimiarte.Api.Controllers
                 entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{sha}\""));
         }
 
+        /// <summary>
+        /// Scène d'un APERÇU (admin) : exposition dans n'importe quel état, servie seulement avec un jeton signé et non expiré
+        /// pour ce code et ce fichier (<see cref="ScenePreviewToken"/>), et seulement la scène courante. Jamais mise en cache.
+        /// </summary>
+        [HttpGet("media/expositions-apercu/{token}/{code}/{file}")]
+        [AllowAnonymous]
+        [SwaggerResponse(200, "model/gltf-binary")]
+        [SwaggerResponse(404, "Jeton invalide ou expiré, ou ancienne scène")]
+        public async Task<IActionResult> GetPreviewSceneFile(string token, string code, string file, [FromServices] IFileStorageService files)
+        {
+            if (!SceneCode.IsMatch(code ?? string.Empty) || !SceneFile.IsMatch(file ?? string.Empty)) return SceneNotFound();
+            var sha = await _service.PreviewSceneFileSha256Async(token, code!, file!, HttpContext.RequestAborted);
+            if (sha == null) return SceneNotFound();
+            var bytes = await files.ReadImageAsync($"/media/expositions/{code}/{file}", HttpContext.RequestAborted);
+            if (bytes == null) return SceneNotFound();
+            Response.Headers["Cache-Control"] = "private, no-store";
+            Response.Headers["Access-Control-Allow-Origin"] = "*";
+            return File(bytes, GlbSceneValidator.ContentType);
+        }
+
         /// <summary>Cache public de la scène : 5 min (plus d'« immutable » : une scène peut être retirée).</summary>
         public const string SceneCacheControl = "public, max-age=300";
 
@@ -137,6 +157,26 @@ namespace Mimiarte.Api.Controllers
         [SwaggerResponse(200, "Retour au décor procédural (fichier gardé)")]
         public async Task<IActionResult> ClearScene(int id)
             => ToResult(await _service.ClearSceneAsync(id, CurrentUser(), HttpContext.RequestAborted));
+
+        /// <summary>Aperçu d'une exposition, brouillon compris, avec des œuvres de démonstration du catalogue.</summary>
+        [HttpGet("api/admin/exhibitions/{id:int}/preview")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Expositions)]
+        [SwaggerResponse(200, "Même forme que l'exposition publique d'une collection")]
+        public async Task<IActionResult> Preview(int id, [FromQuery] int? collection)
+        {
+            var result = await _service.PreviewAsync(id, collection, HttpContext.RequestAborted);
+            if (!result.Ok) return ToResult(result);
+            Response.Headers["Cache-Control"] = "private, no-store";
+            return Ok(result.Value);
+        }
+
+        /// <summary>Exposition choisie pour une collection : <c>{ exhibitionId }</c>, null = règle automatique.</summary>
+        [HttpPut("api/admin/collections/{id:int}/exhibition")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Expositions)]
+        [SwaggerResponse(200, "Ligne de la collection recalculée (exposition retenue et raison)")]
+        [SwaggerResponse(404, "Collection ou exposition introuvable")]
+        public async Task<IActionResult> SetCollectionExhibition(int id, [FromBody] CollectionExhibitionChoiceRequest request)
+            => ToResult(await _service.SetCollectionExhibitionAsync(id, request?.ExhibitionId, CurrentUser(), HttpContext.RequestAborted));
 
         [HttpGet("api/admin/collections/{id:int}/exhibition-settings")]
         [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Expositions)]

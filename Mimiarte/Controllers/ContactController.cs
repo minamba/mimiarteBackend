@@ -112,7 +112,7 @@ namespace Mimiarte.Api.Controllers
                     + EmailService.Row("Sujet", subjectLabel)
                     + (order != null ? EmailService.Row("Commande", order) : "")
                     + EmailService.Row("Envoyé le", Tg.Date(now))
-                    + EmailService.Row("Message", WebUtility.HtmlEncode(message).Replace("\n", "<br>")));
+                    + EmailService.RowMultiline("Message", message));
                 var text = $"Nom : {name}\nE-mail : {email}\nSujet : {subjectLabel}\n{(order != null ? $"Commande : {order}\n" : "")}\n{message}";
                 await using var session = _transport.Open();
                 await session.SendAsync(new OutgoingEmail(_mailboxes.Support.Address, _mailboxes.Support.Name,
@@ -148,7 +148,7 @@ namespace Mimiarte.Api.Controllers
                     EmailService.Row(Mimiarte.I18n.Texts.T(lang, "Bonjour"), Mimiarte.I18n.Texts.T(lang, "{name}, merci pour votre message. Notre équipe vous répond au plus vite, en général sous 48 heures ouvrées.", ("name", name)))
                     + EmailService.Row(Mimiarte.I18n.Texts.T(lang, "Sujet"), ClientSubjectLabel(lang, r.Subject, subjectLabel))
                     + (order != null ? EmailService.Row(Mimiarte.I18n.Texts.T(lang, "Commande"), order) : "")
-                    + EmailService.Row(Mimiarte.I18n.Texts.T(lang, "Votre message"), WebUtility.HtmlEncode(message.Length > 600 ? message[..600] + "…" : message).Replace("\n", "<br>")), lang), email);
+                    + EmailService.RowMultiline(Mimiarte.I18n.Texts.T(lang, "Votre message"), message.Length > 600 ? message[..600] + "…" : message), lang), email);
             }
             catch (Exception ex)
             {

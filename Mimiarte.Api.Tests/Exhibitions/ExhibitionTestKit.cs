@@ -51,7 +51,15 @@ namespace Mimiarte.Api.Tests.Exhibitions
             => Task.FromResult<IReadOnlyList<CollectionExhibitionSettingsRecord>>(Settings.Values.ToList());
         public Task<CollectionExhibitionSettingsRecord> SaveCollectionSettingsAsync(int collectionId, string settingsJson, CancellationToken ct = default)
         {
-            var s = new CollectionExhibitionSettingsRecord { CollectionId = collectionId, SettingsJson = settingsJson, UpdatedAt = DateTime.UtcNow };
+            var s = new CollectionExhibitionSettingsRecord { CollectionId = collectionId, SettingsJson = settingsJson, UpdatedAt = DateTime.UtcNow,
+                ExhibitionId = Settings.TryGetValue(collectionId, out var old) ? old.ExhibitionId : null };
+            Settings[collectionId] = s;
+            return Task.FromResult(s);
+        }
+        public Task<CollectionExhibitionSettingsRecord> SaveCollectionExhibitionAsync(int collectionId, int? exhibitionId, CancellationToken ct = default)
+        {
+            var s = new CollectionExhibitionSettingsRecord { CollectionId = collectionId, ExhibitionId = exhibitionId, UpdatedAt = DateTime.UtcNow,
+                SettingsJson = Settings.TryGetValue(collectionId, out var old) ? old.SettingsJson : "{}" };
             Settings[collectionId] = s;
             return Task.FromResult(s);
         }

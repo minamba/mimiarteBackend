@@ -19,5 +19,7 @@ namespace Mimiarte.Domain.Repositories
         Task<CollectionExhibitionSettingsRecord?> GetCollectionSettingsAsync(int collectionId, CancellationToken ct = default);
         Task<IReadOnlyList<CollectionExhibitionSettingsRecord>> GetAllCollectionSettingsAsync(CancellationToken ct = default);
         Task<CollectionExhibitionSettingsRecord> SaveCollectionSettingsAsync(int collectionId, string settingsJson, CancellationToken ct = default);
+        /// <summary>Exposition choisie pour la collection (null : règle automatique) ; les réglages de la collection sont gardés.</summary>
+        Task<CollectionExhibitionSettingsRecord> SaveCollectionExhibitionAsync(int collectionId, int? exhibitionId, CancellationToken ct = default);
     }
 }

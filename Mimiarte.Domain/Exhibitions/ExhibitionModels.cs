@@ -39,6 +39,8 @@ namespace Mimiarte.Domain.Exhibitions
     public class CollectionExhibitionSettingsRecord
     {
         public int CollectionId { get; set; }
+        /// <summary>Exposition choisie dans l'admin pour cette collection (null : règle automatique).</summary>
+        public int? ExhibitionId { get; set; }
         public string SettingsJson { get; set; } = "{}";
         public DateTime UpdatedAt { get; set; }
     }

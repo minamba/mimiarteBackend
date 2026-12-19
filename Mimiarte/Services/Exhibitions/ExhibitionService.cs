@@ -40,9 +40,15 @@ namespace Mimiarte.Api.Services.Exhibitions
         string Status, string SceneKind, string? SceneUrl, string? ThumbnailPath, string ConfigVersion, JsonObject? Settings,
         DateTime CreatedAt, DateTime UpdatedAt, DateTime? PublishedAt, IReadOnlyList<AdminParameterView> Parameters, JsonNode? Config);
 
-    /// <summary>Pour chaque collection : « dedicated » (code), « default » ou « none » (avec la raison).</summary>
+    /// <summary>
+    /// Pour chaque collection : « chosen » (choisie dans l'admin), « dedicated », « default » ou « none » (avec la raison).
+    /// <paramref name="ChosenExhibitionId"/> : exposition choisie (null : règle automatique), même si elle n'est pas publiée.
+    /// </summary>
     public sealed record AdminCollectionExhibitionView(int CollectionId, string? Slug, string? Name, int PublishedArtworks,
-        string Exhibition, string? Code, string Reason);
+        string Exhibition, string? Code, string Reason, int? ChosenExhibitionId = null, int? ExhibitionId = null);
+
+    /// <summary>PUT : exposition choisie pour une collection (null : règle automatique).</summary>
+    public sealed record CollectionExhibitionChoiceRequest(int? ExhibitionId);
 
     public sealed record AdminExhibitionList(IReadOnlyList<AdminExhibitionView> Exhibitions, IReadOnlyList<AdminCollectionExhibitionView> Collections);
 
@@ -108,11 +114,12 @@ namespace Mimiarte.Api.Services.Exhibitions
             var artworks = (await _artworkViews.GetArtworksAsync(collection.Id.ToString(), includeDrafts: false))
                 .Where(a => a.IsPublished).ToList();
 
-            var resolution = ExhibitionResolver.Resolve(collection.Id, artworks.Count, await _repo.GetAllAsync(ct));
+            var stored = await _repo.GetCollectionSettingsAsync(collection.Id, ct);
+            var resolution = ExhibitionResolver.Resolve(collection.Id, artworks.Count, await _repo.GetAllAsync(ct), stored?.ExhibitionId);
             if (resolution.Exhibition is not { } exhibition) return Absent<PublicExhibitionView>(collectionSlug, resolution.Reason);
 
             var parameters = ExhibitionSettings.ReadParameters(exhibition.ConfigJson);
-            var collectionSettings = ExhibitionSettings.ParseStored((await _repo.GetCollectionSettingsAsync(collection.Id, ct))?.SettingsJson);
+            var collectionSettings = ExhibitionSettings.ParseStored(stored?.SettingsJson);
             var merged = ExhibitionSettings.Merge(parameters, ExhibitionSettings.ParseStored(exhibition.SettingsJson), collectionSettings);
             DropUnpublishedFeatured(merged, artworks.Select(a => a.Id).ToHashSet());
 
@@ -141,8 +148,12 @@ namespace Mimiarte.Api.Services.Exhibitions
 
         // Scène publique : seulement une exposition GLB dont le fichier existe ; sinon null (le moteur reste procédural).
         private async Task<PublicSceneView?> PublicSceneAsync(ExhibitionRecord e, CancellationToken ct)
+            => e.SceneKind == SceneKinds.Glb && await DigestAsync(e, ct) is { } d ? new PublicSceneView("glb", e.SceneUrl!, d.Sha256, d.Bytes) : null;
+
+        // Taille et sha256 du fichier de scène courant (null : pas de scène, ou fichier absent).
+        private async Task<(long Bytes, string Sha256)?> DigestAsync(ExhibitionRecord e, CancellationToken ct)
         {
-            if (e.SceneKind != SceneKinds.Glb || string.IsNullOrWhiteSpace(e.SceneUrl) || _files == null) return null;
+            if (string.IsNullOrWhiteSpace(e.SceneUrl) || _files == null) return null;
             if (!SceneDigests.TryGetValue(e.SceneUrl, out var d))
             {
                 var bytes = await _files.ReadImageAsync(e.SceneUrl, ct);
@@ -154,7 +165,7 @@ namespace Mimiarte.Api.Services.Exhibitions
                 d = (bytes.LongLength, GlbSceneValidator.Sha256Hex(bytes));
                 SceneDigests[e.SceneUrl] = d;
             }
-            return new PublicSceneView("glb", e.SceneUrl, d.Sha256, d.Bytes);
+            return d;
         }
 
         // ================================================================ scène GLB (admin)
@@ -220,13 +231,17 @@ namespace Mimiarte.Api.Services.Exhibitions
             var all = await _repo.GetAllAsync(ct);
             var counts = await PublishedCountsAsync();
             var collections = (await _collections.GetCollectionsAsync()).OrderBy(c => c.SortOrder ?? int.MaxValue).ThenBy(c => c.Name).ToList();
+            var choices = (await _repo.GetAllCollectionSettingsAsync(ct)).ToDictionary(s => s.CollectionId, s => s.ExhibitionId);
 
             var perCollection = collections.Select(c =>
             {
                 var count = counts.TryGetValue(c.Id, out var n) ? n : 0;
-                var r = ExhibitionResolver.Resolve(c.Id, count, all);
-                var kind = r.Exhibition == null ? "none" : r.IsDedicated ? "dedicated" : "default";
-                return new AdminCollectionExhibitionView(c.Id, c.Slug, c.Name, count, kind, r.Exhibition?.Code, r.Reason);
+                var chosen = choices.TryGetValue(c.Id, out var x) ? x : null;
+                var r = ExhibitionResolver.Resolve(c.Id, count, all, chosen);
+                var kind = r.Exhibition == null ? "none" : r.IsChosen ? "chosen" : r.IsDedicated ? "dedicated" : "default";
+                // Collection dépubliée : jamais d'exposition publique, quelle que soit la règle.
+                if (!c.IsPublished) { kind = "none"; r = r with { Exhibition = null, Reason = "collection dépubliée" }; }
+                return new AdminCollectionExhibitionView(c.Id, c.Slug, c.Name, count, kind, r.Exhibition?.Code, r.Reason, chosen, r.Exhibition?.Id);
             }).ToList();
 
             return new AdminExhibitionList(all.Select(e => ToAdminView(e, withConfig: false)).ToList(), perCollection);
@@ -405,6 +420,96 @@ namespace Mimiarte.Api.Services.Exhibitions
                 collectionId, user ?? "?", before, saved.SettingsJson);
             return ExhibitionResult<CollectionSettingsView>.Success(new CollectionSettingsView(collectionId, normalized,
                 ExhibitionSettings.Merge(parameters, normalized), saved.UpdatedAt, parameters.Select(ToView).ToList()));
+        }
+
+        /// <summary>
+        /// Exposition choisie pour une collection (null : règle automatique). N'importe quelle exposition existante, partageable
+        /// entre collections ; un brouillon peut être choisi mais n'est montré au public qu'une fois publié.
+        /// </summary>
+        public async Task<ExhibitionResult<AdminCollectionExhibitionView>> SetCollectionExhibitionAsync(int collectionId, int? exhibitionId,
+            string? user, CancellationToken ct = default)
+        {
+            if (await _collections.GetCollectionByIdAsync(collectionId) == null)
+                return NotFound<AdminCollectionExhibitionView>("Collection introuvable.");
+            if (exhibitionId is { } eid && await _repo.GetByIdAsync(eid, ct) == null)
+                return NotFound<AdminCollectionExhibitionView>("Exposition introuvable.");
+
+            var before = (await _repo.GetCollectionSettingsAsync(collectionId, ct))?.ExhibitionId;
+            await _repo.SaveCollectionExhibitionAsync(collectionId, exhibitionId, ct);
+            _logger.LogInformation("Exposition : choix de la collection {CollectionId} modifié par {User} : {Before} -> {After}",
+                collectionId, user ?? "?", before?.ToString() ?? "automatique", exhibitionId?.ToString() ?? "automatique");
+
+            var row = (await ListAsync(ct)).Collections.First(c => c.CollectionId == collectionId);
+            return ExhibitionResult<AdminCollectionExhibitionView>.Success(row);
+        }
+
+        // ================================================================ aperçu (admin)
+
+        /// <summary>Nombre d'œuvres de démonstration d'un aperçu.</summary>
+        public const int PreviewArtworkCount = 8;
+
+        /// <summary>Durée de validité du lien de la scène d'aperçu.</summary>
+        public static readonly TimeSpan PreviewSceneLifetime = TimeSpan.FromHours(2);
+
+        /// <summary>
+        /// Aperçu d'une exposition, QUEL QUE SOIT son état (brouillon compris), même réponse que l'endpoint public.
+        /// Œuvres de démonstration : œuvres publiées du catalogue, prises tour à tour dans chaque collection
+        /// (<see cref="PreviewArtworkCount"/> au plus). Scène GLB servie par un lien d'aperçu signé et limité dans le temps.
+        /// </summary>
+        public async Task<ExhibitionResult<PublicExhibitionView>> PreviewAsync(int id, int? collectionId = null, CancellationToken ct = default)
+        {
+            var exhibition = await _repo.GetByIdAsync(id, ct);
+            if (exhibition == null) return NotFound<PublicExhibitionView>();
+
+            // Collection donnée (bouton « Explorer ») : ses œuvres publiées et ses réglages s'il y en a assez ;
+            // sinon œuvres de démonstration du catalogue.
+            List<ArtworkViewModel> artworks = new();
+            JsonObject? collectionSettings = null;
+            if (collectionId is { } cid && await _collections.GetCollectionByIdAsync(cid) != null)
+            {
+                artworks = (await _artworkViews.GetArtworksAsync(cid.ToString(), includeDrafts: false)).Where(a => a.IsPublished).ToList();
+                collectionSettings = ExhibitionSettings.ParseStored((await _repo.GetCollectionSettingsAsync(cid, ct))?.SettingsJson);
+            }
+            if (artworks.Count < ExhibitionResolver.MinimumPublishedArtworks)
+            {
+                collectionSettings = null;
+                var published = (await _artworkViews.GetArtworksAsync(null, includeDrafts: false)).Where(a => a.IsPublished).ToList();
+                artworks = published.GroupBy(a => a.CollectionId)
+                    .SelectMany(g => g.Select((a, i) => (a, i)))
+                    .OrderBy(x => x.i).ThenBy(x => x.a.CollectionId)
+                    .Select(x => x.a).Take(PreviewArtworkCount).ToList();
+            }
+
+            var parameters = ExhibitionSettings.ReadParameters(exhibition.ConfigJson);
+            var merged = ExhibitionSettings.Merge(parameters, ExhibitionSettings.ParseStored(exhibition.SettingsJson), collectionSettings);
+            DropUnpublishedFeatured(merged, artworks.Select(a => a.Id).ToHashSet());
+
+            PublicSceneView? scene = null;
+            if (exhibition.SceneKind == SceneKinds.Glb && await DigestAsync(exhibition, ct) is { } d)
+            {
+                var file = exhibition.SceneUrl!.Split('/').Last();
+                var token = ScenePreviewToken.Create(exhibition.Code, file, DateTime.UtcNow + PreviewSceneLifetime);
+                scene = new PublicSceneView("glb", $"/media/expositions-apercu/{token}/{exhibition.Code}/{file}", d.Sha256, d.Bytes);
+            }
+
+            var info = new PublicExhibitionInfo(exhibition.Code, exhibition.Slug, Parse(exhibition.TitleJson), exhibition.IsDefault,
+                exhibition.SceneKind, exhibition.SceneUrl, exhibition.ThumbnailPath, ExhibitionPublicFilter.PublicConfigVersion,
+                ExhibitionPublicFilter.PublicConfig(Parse(exhibition.ConfigJson)), ExhibitionPublicFilter.PublicSettings(merged), scene);
+            return ExhibitionResult<PublicExhibitionView>.Success(
+                new PublicExhibitionView(info, new PublicExhibitionCollection(0, null), artworks));
+        }
+
+        /// <summary>
+        /// Fichier de scène d'un aperçu : jeton valide (signé, non expiré, pour CE code et CE fichier) et fichier = scène
+        /// COURANTE de l'exposition, quel que soit son état. Sinon null (404). Aucune lecture du fichier avant ce contrôle.
+        /// </summary>
+        public async Task<string?> PreviewSceneFileSha256Async(string token, string code, string file, CancellationToken ct = default)
+        {
+            if (!ScenePreviewToken.IsValid(token, code, file, DateTime.UtcNow)) return null;
+            var e = await _repo.GetByCodeAsync(code, ct);
+            if (e == null || e.SceneKind != SceneKinds.Glb) return null;
+            if (!string.Equals(e.SceneUrl, $"/media/expositions/{code}/{file}", StringComparison.Ordinal)) return null;
+            return (await DigestAsync(e, ct))?.Sha256;
         }
 
         // ================================================================ outils

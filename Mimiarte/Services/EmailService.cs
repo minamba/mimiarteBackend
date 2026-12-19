@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;
@@ -32,7 +33,9 @@ namespace Mimiarte.Api.Services
             message.From.Add(new MailboxAddress("Mimiarte", sender));
             message.To.Add(MailboxAddress.Parse(recipient));
             message.Subject = subject;
-            message.Body = new BodyBuilder { HtmlBody = htmlBody }.ToMessageBody();
+            // Toujours une version texte à côté du HTML : un e-mail « HTML seul » perd des points auprès des filtres anti-spam
+            // (accusé de réception du formulaire de contact, e-mails de commande, avis…).
+            message.Body = new BodyBuilder { HtmlBody = htmlBody, TextBody = HtmlToText(htmlBody) }.ToMessageBody();
 
             using var client = new SmtpClient();
             await client.ConnectAsync(host, port, SecureSocketOptions.Auto);
@@ -90,6 +93,40 @@ namespace Mimiarte.Api.Services
   <td style=""padding:8px 0;color:#7a776f;width:40%;vertical-align:top;"">{Enc(label)}</td>
   <td style=""padding:8px 0;""><a href=""{Enc(url)}"" style=""color:#A58A58;"">{Enc(text ?? url)}</a></td>
 </tr>";
+
+        /// <summary>
+        /// Ligne dont la valeur est un texte libre sur plusieurs lignes (message d'un client) : encodé UNE fois, retours à la
+        /// ligne gardés. Ne jamais passer à <see cref="Row"/> un texte déjà encodé : il serait encodé deux fois (« &lt;br&gt; » visible).
+        /// </summary>
+        public static string RowMultiline(string label, string? value) => $@"
+<tr>
+  <td style=""padding:8px 0;color:#7a776f;width:40%;vertical-align:top;"">{Enc(label)}</td>
+  <td style=""padding:8px 0;"">{Enc((value ?? "-").Replace("\r\n", "\n")).Replace("\n", "<br>")}</td>
+</tr>";
+
+        /// <summary>
+        /// Version texte d'un e-mail HTML (gabarit Mimiarte) : ni balises, ni styles ; une ligne par rangée de tableau,
+        /// « libellé : valeur », retours à la ligne gardés, entités décodées, lignes vides réduites.
+        /// </summary>
+        public static string HtmlToText(string? html)
+        {
+            if (string.IsNullOrWhiteSpace(html)) return string.Empty;
+            var s = Regex.Replace(html, @"<(style|script|head)[^>]*>.*?</\1>", "", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"<a\s[^>]*href\s*=\s*""([^""]+)""[^>]*>(.*?)</a>", m =>
+            {
+                var text = Regex.Replace(m.Groups[2].Value, "<[^>]+>", "").Trim();
+                var url = WebUtility.HtmlDecode(m.Groups[1].Value);
+                return text.Length == 0 || WebUtility.HtmlDecode(text) == url ? url : $"{text} ({url})";
+            }, RegexOptions.Singleline | RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"\s+", " ");                                                     // les sauts du code HTML ne comptent pas
+            s = Regex.Replace(s, @"</td>\s*<td[^>]*>", " : ", RegexOptions.IgnoreCase);             // libellé : valeur
+            s = Regex.Replace(s, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, @"</(tr|p|div|h[1-6]|li|table)>", "\n", RegexOptions.IgnoreCase);
+            s = Regex.Replace(s, "<[^>]+>", "");
+            s = WebUtility.HtmlDecode(s);
+            var lines = s.Split('\n').Select(l => l.Trim());
+            return Regex.Replace(string.Join("\n", lines), @"\n{3,}", "\n\n").Trim();
+        }
 
         private static string Enc(string value) => WebUtility.HtmlEncode(value);
     }

@@ -274,7 +274,7 @@ namespace Mimiarte.Api.Tests.Exhibitions
         {
             var admin = Actions().Where(m => m.GetCustomAttributes<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>()
                 .Any(h => h.Template!.StartsWith("api/admin/"))).ToList();
-            Assert.Equal(10, admin.Count);   // + POST / DELETE …/scene (E4)
+            Assert.Equal(12, admin.Count);   // + POST / DELETE …/scene (E4), + aperçu et choix de l'exposition d'une collection
             foreach (var m in admin)
             {
                 Assert.Contains(m.GetCustomAttributes<AuthorizeAttribute>(), a => a.Roles == Roles.Admin);

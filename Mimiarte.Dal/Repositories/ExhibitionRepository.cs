@@ -42,13 +42,27 @@ namespace Mimiarte.Dal.Repositories
 
         public async Task<CollectionExhibitionSettingsRecord?> GetCollectionSettingsAsync(int collectionId, CancellationToken ct = default)
             => await _context.CollectionExhibitionSettings.AsNoTracking().Where(s => s.CollectionId == collectionId)
-                .Select(s => new CollectionExhibitionSettingsRecord { CollectionId = s.CollectionId, SettingsJson = s.SettingsJson, UpdatedAt = s.UpdatedAt })
+                .Select(s => new CollectionExhibitionSettingsRecord { CollectionId = s.CollectionId, ExhibitionId = s.ExhibitionId, SettingsJson = s.SettingsJson, UpdatedAt = s.UpdatedAt })
                 .FirstOrDefaultAsync(ct);
 
         public async Task<IReadOnlyList<CollectionExhibitionSettingsRecord>> GetAllCollectionSettingsAsync(CancellationToken ct = default)
             => await _context.CollectionExhibitionSettings.AsNoTracking()
-                .Select(s => new CollectionExhibitionSettingsRecord { CollectionId = s.CollectionId, SettingsJson = s.SettingsJson, UpdatedAt = s.UpdatedAt })
+                .Select(s => new CollectionExhibitionSettingsRecord { CollectionId = s.CollectionId, ExhibitionId = s.ExhibitionId, SettingsJson = s.SettingsJson, UpdatedAt = s.UpdatedAt })
                 .ToListAsync(ct);
+
+        public async Task<CollectionExhibitionSettingsRecord> SaveCollectionExhibitionAsync(int collectionId, int? exhibitionId, CancellationToken ct = default)
+        {
+            var row = await _context.CollectionExhibitionSettings.FirstOrDefaultAsync(s => s.CollectionId == collectionId, ct);
+            if (row == null)
+            {
+                row = new CollectionExhibitionSettings { CollectionId = collectionId, SettingsJson = "{}" };
+                _context.CollectionExhibitionSettings.Add(row);
+            }
+            row.ExhibitionId = exhibitionId;
+            row.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync(ct);
+            return new CollectionExhibitionSettingsRecord { CollectionId = row.CollectionId, ExhibitionId = row.ExhibitionId, SettingsJson = row.SettingsJson, UpdatedAt = row.UpdatedAt };
+        }
 
         public async Task<CollectionExhibitionSettingsRecord> SaveCollectionSettingsAsync(int collectionId, string settingsJson, CancellationToken ct = default)
         {
@@ -61,7 +75,7 @@ namespace Mimiarte.Dal.Repositories
             row.SettingsJson = settingsJson;
             row.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync(ct);
-            return new CollectionExhibitionSettingsRecord { CollectionId = row.CollectionId, SettingsJson = row.SettingsJson, UpdatedAt = row.UpdatedAt };
+            return new CollectionExhibitionSettingsRecord { CollectionId = row.CollectionId, ExhibitionId = row.ExhibitionId, SettingsJson = row.SettingsJson, UpdatedAt = row.UpdatedAt };
         }
 
         // Les index uniques filtrés de la base sont le dernier rempart (deux publications simultanées, par exemple).

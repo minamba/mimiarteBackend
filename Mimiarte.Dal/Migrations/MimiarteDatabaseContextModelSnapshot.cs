@@ -513,6 +513,10 @@ namespace Mimiarte.Dal.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("collection_id");
 
+                    b.Property<int?>("ExhibitionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("exhibition_id");
+
                     b.Property<string>("SettingsJson")
                         .IsRequired()
                         .HasColumnType("text")
@@ -523,6 +527,8 @@ namespace Mimiarte.Dal.Migrations
                         .HasColumnName("updated_at");
 
                     b.HasKey("CollectionId");
+
+                    b.HasIndex("ExhibitionId");
 
                     b.ToTable("collection_exhibition_settings", (string)null);
                 });
@@ -2678,7 +2684,14 @@ namespace Mimiarte.Dal.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Mimiarte.Dal.Entities.Exhibition", "Exhibition")
+                        .WithMany()
+                        .HasForeignKey("ExhibitionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Collection");
+
+                    b.Navigation("Exhibition");
                 });
 
             modelBuilder.Entity("Mimiarte.Dal.Entities.CustomerAddress", b =>

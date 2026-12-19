@@ -27,9 +27,12 @@ namespace Mimiarte.Dal.Entities
     public partial class CollectionExhibitionSettings
     {
         public int CollectionId { get; set; }
+        /// <summary>Exposition choisie dans l'admin (null : règle automatique). Exposition supprimée : remise à null.</summary>
+        public int? ExhibitionId { get; set; }
         public string SettingsJson { get; set; } = "{}";
         public DateTime UpdatedAt { get; set; }
 
         public virtual Collection Collection { get; set; } = null!;
+        public virtual Exhibition? Exhibition { get; set; }
     }
 }
