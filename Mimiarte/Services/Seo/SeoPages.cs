@@ -93,6 +93,13 @@ namespace Mimiarte.Api.Services.Seo
                 ["best-sellers"] => Listing(lang, catalog, T("Best-sellers"),
                     T("Les œuvres préférées des clients de Mimiarte : tirages d’art et tableaux encadrés fabriqués à la demande."),
                     catalog.Artworks.OrderByDescending(a => a.IsFeatured).ThenBy(a => a.SortOrder ?? int.MaxValue).Take(24)),
+                // Coups de cœur (page du site depuis le 19/12/2026) : les œuvres marquées « coup de cœur », les plus
+                // récentes d'abord ; sans sélection de l'équipe, les 8 plus récentes (même règle que le site).
+                ["coups-de-coeur"] => Listing(lang, catalog, T("Nos coups de cœur"),
+                    T("Les œuvres que la galerie Mimiarte aime particulièrement en ce moment : tirages d’art et toiles, encadrés à la commande."),
+                    catalog.Artworks.Any(a => a.IsFeatured)
+                        ? catalog.Artworks.Where(a => a.IsFeatured).OrderByDescending(a => a.PublishedAt ?? DateTime.MinValue)
+                        : catalog.Artworks.OrderByDescending(a => a.PublishedAt ?? DateTime.MinValue).Take(8)),
                 ["avis"] => Simple(200, true, T("Avis clients"), T("Les avis vérifiés des clients de Mimiarte, déposés après la livraison de leur œuvre."),
                     Heading(T("Avis clients"), T("Les avis vérifiés des clients de Mimiarte, déposés après la livraison de leur œuvre."))),
                 ["contact"] => Simple(200, true, T("Contact"), T("Une question sur une œuvre ou une commande ? Écrivez à l’équipe Mimiarte : réponse sous 48 heures ouvrées."),

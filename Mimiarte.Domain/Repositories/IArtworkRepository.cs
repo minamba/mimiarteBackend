@@ -19,5 +19,6 @@ namespace Mimiarte.Domain.Repositories
         Task<Artwork?> SetPrintFileAsync(int id, string? path, int? width, int? height, long? bytes);
         /// <summary>Ordre d'accrochage d'une collection : ids dans l'ordre voulu (les autres œuvres suivent).</summary>
         Task ReorderAsync(int collectionId, IReadOnlyList<int> ids);
+        Task<bool> SetHonoredAsync(int id, bool on);
     }
 }

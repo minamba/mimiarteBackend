@@ -137,6 +137,29 @@ namespace Mimiarte.Api.Controllers
         public async Task<IActionResult> UpdateImageSettings(int id, [FromBody] ImageSettingsRequest request)
             => await Run(() => _artworkBuilder.UpdateImageSettingsAsync(id, request), $"le recadrage de l'œuvre {id}");
 
+        public class HonorRequest { public bool On { get; set; } = true; }
+
+        /// <summary>« À l'honneur » : l'œuvre mise en avant en haut de la page Coups de cœur (une seule à la fois ;
+        /// mettre une œuvre à l'honneur la retire des autres). On = false : plus aucune œuvre à l'honneur.</summary>
+        [HttpPut("{id:int}/honor")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Oeuvres)]
+        [SwaggerResponse(200, "Œuvre à l'honneur enregistrée")]
+        [SwaggerResponse(404, "Œuvre introuvable")]
+        public async Task<IActionResult> Honor(int id, [FromBody] HonorRequest request)
+        {
+            try
+            {
+                var service = HttpContext.RequestServices.GetRequiredService<Mimiarte.Domain.Services.IArtworkService>();
+                if (!await service.SetHonoredAsync(id, request.On)) return NotFound(new { message = "Œuvre introuvable." });
+                return Ok(new { id, honored = request.On });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Erreur lors de la mise à l'honneur de l'œuvre {Id}.", id);
+                return StatusCode(500, new { message = "Une erreur est survenue, veuillez réessayer." });
+            }
+        }
+
         /// <summary>Ordre d'accrochage des œuvres d'une collection (site, exposition virtuelle).</summary>
         [HttpPut("order")]
         [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Oeuvres)]

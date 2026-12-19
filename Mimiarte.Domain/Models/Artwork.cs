@@ -35,5 +35,7 @@ namespace Mimiarte.Domain.Models
         public DateTime? PublishedAt { get; set; }
         /// <summary>« Coup de cœur » choisi par l'équipe : affiché sur la page Best-sellers tant qu'il y a trop peu de ventes.</summary>
         public bool IsFeatured { get; set; }
+        /// <summary>« À l'honneur » : l'œuvre mise en avant en haut de la page Coups de cœur (une seule à la fois).</summary>
+        public bool IsHonored { get; set; }
     }
 }

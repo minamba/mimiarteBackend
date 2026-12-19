@@ -25,6 +25,7 @@ namespace Mimiarte.Dal.Entities
         public DateTime? UpdatedAt { get; set; }
         public DateTime? PublishedAt { get; set; }     // première mise en ligne (page « Nouveautés »)
         public bool IsFeatured { get; set; }           // « coup de cœur » de l'équipe
+        public bool IsHonored { get; set; }            // « à l'honneur » : une seule œuvre à la fois (page Coups de cœur)
 
         public virtual Collection Collection { get; set; } = null!;
     }

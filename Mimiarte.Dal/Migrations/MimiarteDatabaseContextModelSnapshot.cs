@@ -302,6 +302,12 @@ namespace Mimiarte.Dal.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("is_featured");
 
+                    b.Property<bool>("IsHonored")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_honored");
+
                     b.Property<bool>("IsPublished")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

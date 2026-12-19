@@ -34,7 +34,7 @@ namespace Mimiarte.Api.Services.Seo
                 var c = await catalog.GetAsync("fr", ct);
                 var entries = new List<(string Url, DateTime? Modified)>
                 {
-                    ("/", null), ("/collections", null), ("/expositions", null), ("/new", null), ("/best-sellers", null),
+                    ("/", null), ("/collections", null), ("/expositions", null), ("/new", null), ("/best-sellers", null), ("/coups-de-coeur", null),
                     ("/avis", null), ("/contact", null),
                     ("/legal/mentions-legales", null), ("/legal/cgv", null), ("/legal/confidentialite", null), ("/legal/cookies", null),
                 };

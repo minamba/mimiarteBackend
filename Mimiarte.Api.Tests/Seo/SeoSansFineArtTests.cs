@@ -29,7 +29,7 @@ namespace Mimiarte.Api.Tests.Seo
         public static readonly string[] Pages =
         {
             "/", "/collections", "/artworks/oeuvre-decrite", "/artworks/oeuvre-sans-description",
-            "/collections/horizons", "/expositions", "/expositions/horizons", "/new", "/best-sellers",
+            "/collections/horizons", "/expositions", "/expositions/horizons", "/new", "/best-sellers", "/coups-de-coeur",
         };
 
         public static IEnumerable<object[]> Cas()

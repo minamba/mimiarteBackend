@@ -41,6 +41,7 @@ namespace Mimiarte.Dal.Repositories
             UpdatedAt = a.UpdatedAt,
             PublishedAt = a.PublishedAt,
             IsFeatured = a.IsFeatured,
+            IsHonored = a.IsHonored,
         });
 
         public async Task<IEnumerable<ArtworkModel>> GetArtworksAsync(int? collectionId, bool includeDrafts)
@@ -140,6 +141,17 @@ namespace Mimiarte.Dal.Repositories
             entity.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
             return await GetArtworkByIdAsync(id);
+        }
+
+        /// <summary>Met cette œuvre à l'honneur (les autres n'y sont plus) ; on = false : plus aucune œuvre à l'honneur.
+        /// Jamais modifié par la mise à jour normale d'une œuvre (le formulaire ne le connaît pas).</summary>
+        public async Task<bool> SetHonoredAsync(int id, bool on)
+        {
+            if (!await _context.Artworks.AnyAsync(a => a.Id == id)) return false;
+            var entities = await _context.Artworks.Where(a => a.Id == id || a.IsHonored).ToListAsync();
+            foreach (var e in entities) e.IsHonored = on && e.Id == id;
+            await _context.SaveChangesAsync();
+            return true;
         }
 
         public async Task ReorderAsync(int collectionId, IReadOnlyList<int> ids)

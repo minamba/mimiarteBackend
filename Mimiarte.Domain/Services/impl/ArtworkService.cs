@@ -33,5 +33,6 @@ namespace Mimiarte.Domain.Services.impl
             => _artworkRepository.SetPrintFileAsync(id, path, width, height, bytes);
 
         public Task ReorderAsync(int collectionId, IReadOnlyList<int> ids) => _artworkRepository.ReorderAsync(collectionId, ids);
+        public Task<bool> SetHonoredAsync(int id, bool on) => _artworkRepository.SetHonoredAsync(id, on);
     }
 }

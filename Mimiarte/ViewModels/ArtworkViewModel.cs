@@ -33,6 +33,8 @@ namespace Mimiarte.Api.ViewModels
         public DateTime? PublishedAt { get; set; }
         /// <summary>« Coup de cœur » de l'équipe.</summary>
         public bool IsFeatured { get; set; }
+        /// <summary>« À l'honneur » (une seule œuvre à la fois).</summary>
+        public bool IsHonored { get; set; }
         public int? PrintWidth { get; set; }
         public int? PrintHeight { get; set; }
         public long? PrintBytes { get; set; }

@@ -132,6 +132,7 @@ namespace Mimiarte.Dal.Entities
                 entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
                 entity.Property(e => e.PublishedAt).HasColumnName("published_at");
                 entity.Property(e => e.IsFeatured).HasDefaultValue(false).HasColumnName("is_featured");
+                entity.Property(e => e.IsHonored).HasDefaultValue(false).HasColumnName("is_honored");
 
                 entity.HasIndex(e => e.Slug).IsUnique();
                 entity.HasIndex(e => new { e.CollectionId, e.SortOrder });
