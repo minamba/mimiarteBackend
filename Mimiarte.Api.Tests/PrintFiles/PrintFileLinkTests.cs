@@ -182,6 +182,7 @@ namespace Mimiarte.Api.Tests.PrintFiles
         [Fact]
         public async Task Jeton_HD_sur_la_route_signe_404()
         {
+            foreach (var t in new[] { "P", "G" }) Put(t, $"fichier signé {t}");   // toutes les tranches présentes : le 404 vient du jeton seul
             var hd = LinkTestKit.TokenOf(_links.CreateUrl(7, TimeSpan.FromHours(1)));
             Assert.IsType<FileStreamResult>(await Controller().Download(hd));          // témoin : le jeton HD vaut sur sa route
             Assert.IsType<NotFoundResult>(await Controller().DownloadSigned(hd));
