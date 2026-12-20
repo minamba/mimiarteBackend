@@ -51,15 +51,19 @@ namespace Mimiarte.Api.Controllers
             return File(stream, type, name, enableRangeProcessing: true);
         }
 
-        /// <summary>Fichier signé d'une tranche (P, M, G) : lien signé et non expiré seulement, sha256 du manifeste revérifié.</summary>
+        /// <summary>
+        /// Fichier signé d'une tranche (P, M, G) : lien signé et non expiré seulement ; sha256 du manifeste revérifié ET
+        /// fichier tiré du HD actuel (source du manifeste = sha256 du HD), sinon 404.
+        /// </summary>
         [HttpGet("signe/{token}")]
         public async Task<IActionResult> DownloadSigned(string token)
         {
             if (_links.ValidateSigned(token) is not { } t || _signed == null) return NotFound();
-            var (state, _) = _signed.Verify(t.ArtworkId, t.Tranche);
+            var artwork = await _artworks.GetArtworkByIdAsync(t.ArtworkId);
+            if (artwork == null) return NotFound();
+            var (state, _) = _signed.Verify(t.ArtworkId, t.Tranche, _files.Sha256Of(artwork.PrintFilePath));
             var path = state == SignedFileState.Ok ? _signed.PathOf(t.ArtworkId, t.Tranche) : null;
-            var artwork = path == null ? null : await _artworks.GetArtworkByIdAsync(t.ArtworkId);
-            if (path == null || artwork == null) return NotFound();
+            if (path == null) return NotFound();
 
             _logger.LogInformation("Fichier signé {Tranche} de l'œuvre {Id} téléchargé ({Agent}).", t.Tranche, t.ArtworkId, Request.Headers.UserAgent.ToString());
             Response.Headers["X-Robots-Tag"] = "noindex, nofollow";

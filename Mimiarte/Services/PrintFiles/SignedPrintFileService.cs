@@ -8,7 +8,9 @@ using SkiaSharp;
 
 namespace Mimiarte.Api.Services.PrintFiles
 {
-    public sealed record SignedTrancheView(string Tranche, bool Required, bool Present, string? Sha256, string? ShortSha, int? Width, int? Height, long? Bytes, DateTime? Date);
+    /// <summary>Present : fichier sur le disque ET tiré du HD actuel. Obsolete : fichier sur le disque tiré d'un autre HD (à redéposer).</summary>
+    public sealed record SignedTrancheView(string Tranche, bool Required, bool Present, string? Sha256, string? ShortSha, int? Width, int? Height, long? Bytes, DateTime? Date,
+        bool Obsolete = false);
 
     public sealed record SignedFilesView(int ArtworkId, bool HasHd, int? HdWidth, int? HdHeight, IReadOnlyList<string> Required, IReadOnlyList<SignedTrancheView> Tranches,
         bool? ImageReplaced = null, string? ImagePath = null);
@@ -51,12 +53,14 @@ namespace Mimiarte.Api.Services.PrintFiles
             var (w, h) = (artwork.PrintWidth ?? artwork.ImageWidth ?? 0, artwork.PrintHeight ?? artwork.ImageHeight ?? 0);
             var required = w > 0 && h > 0 ? SignatureTranche.Required(offer, SignatureTranche.IsLandscape(w, h)) : Array.Empty<string>();
             var present = _store.List(artwork.Id);
+            var hdSha = present.Count == 0 ? null : _hd.Sha256Of(artwork.PrintFilePath);
             var tranches = SignatureTranche.All.Select(t =>
             {
                 present.TryGetValue(t, out var e);
                 var onDisk = e != null && _store.PathOf(artwork.Id, t) != null;
-                return new SignedTrancheView(t, required.Contains(t), onDisk, onDisk ? e!.Sha256 : null, onDisk ? e!.Sha256[..12] : null,
-                    onDisk ? e!.Width : null, onDisk ? e!.Height : null, onDisk ? e!.Bytes : null, onDisk ? e!.Date : null);
+                var fromHd = onDisk && SignedPrintFileStore.IsFromHd(e!, hdSha);
+                return new SignedTrancheView(t, required.Contains(t), fromHd, fromHd ? e!.Sha256 : null, fromHd ? e!.Sha256[..12] : null,
+                    fromHd ? e!.Width : null, fromHd ? e!.Height : null, fromHd ? e!.Bytes : null, fromHd ? e!.Date : null, onDisk && !fromHd);
             }).ToList();
             return new SignedFilesView(artwork.Id, !string.IsNullOrWhiteSpace(artwork.PrintFilePath), artwork.PrintWidth, artwork.PrintHeight,
                 required, tranches, replaced, replaced == true ? artwork.ImagePath : null);
@@ -84,7 +88,7 @@ namespace Mimiarte.Api.Services.PrintFiles
                 JpegInfo? jpeg;
                 await using (var check = File.OpenRead(temp)) jpeg = SignedFileRules.ReadJpeg(check);
                 var sha = ISignedPrintFileStore.Sha256Of(temp);
-                var hdSha = HdSha256(artwork.PrintFilePath!);
+                var hdSha = _hd.Sha256Of(artwork.PrintFilePath);
                 if (hdSha == null) return OperationResult<SignedFilesView>.Invalid("Le fichier HD de l’œuvre est introuvable sur le disque.");
 
                 var refusal = SignedFileRules.Check(tranche, jpeg, bytes, sha, artwork.PrintWidth, artwork.PrintHeight, hdSha);
@@ -94,7 +98,7 @@ namespace Mimiarte.Api.Services.PrintFiles
                     return OperationResult<SignedFilesView>.Invalid(refusal);
                 }
 
-                var previous = _store.Verify(artworkId, tranche);
+                var previous = _store.Verify(artworkId, tranche, hdSha);
                 if (previous.State == SignedFileState.Ok && string.Equals(previous.Entry!.Sha256, sha, StringComparison.OrdinalIgnoreCase))
                     _logger.LogInformation("Fichier signé {Tranche} de l'œuvre {Id} déjà présent (sha256 {Sha}) : rien de réécrit ({Author}).", tranche, artworkId, sha, author);
                 else
@@ -117,14 +121,6 @@ namespace Mimiarte.Api.Services.PrintFiles
                 return OperationResult<SignedFilesView>.Ok(await ViewAsync(fresh, true));
             }
             return OperationResult<SignedFilesView>.Ok(await ViewAsync(artwork, replaceImage ? false : null));
-        }
-
-        private string? HdSha256(string relativePath)
-        {
-            var opened = _hd.Open(relativePath);
-            if (opened == null) return null;
-            using var stream = opened.Value.Stream;
-            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
         }
 
         /// <summary>

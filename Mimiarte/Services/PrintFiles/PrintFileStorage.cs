@@ -15,6 +15,19 @@ namespace Mimiarte.Api.Services.PrintFiles
         void Delete(string? relativePath);
     }
 
+    public static class PrintFileStorageExtensions
+    {
+        /// <summary>sha256 (hexadécimal minuscule) du fichier HD, lu en flux ; null si le chemin est vide ou le fichier absent.</summary>
+        public static string? Sha256Of(this IPrintFileStorage storage, string? relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(relativePath)) return null;
+            var opened = storage.Open(relativePath);
+            if (opened == null) return null;
+            using var stream = opened.Value.Stream;
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
+        }
+    }
+
     /// <summary>
     /// Fichiers d'impression HD : rangés dans Storage:PrivatePath/print, JAMAIS servis par /media.
     /// Le fournisseur les télécharge par un lien temporaire signé (PrintFileLinkService).

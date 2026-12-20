@@ -86,8 +86,8 @@ namespace Mimiarte.Api.Tests.Orders
             Links.Setup(l => l.CreateUrl(It.IsAny<int>(), It.IsAny<TimeSpan>())).Returns("https://api.test/print/lien-signe");
             Links.Setup(l => l.CreateSignedUrl(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<TimeSpan>()))
                 .Returns((int id, string t, TimeSpan _) => $"https://api.test/api/print-files/signe/{id}-{t}");
-            SignedFiles.Setup(f => f.Verify(It.IsAny<int>(), It.IsAny<string>()))
-                .Returns((int id, string t) => (SignedFileState.Ok, new SignedFileEntry(t, $"sha-{id}-{t}", 4000, 3000, 1, DateTime.UtcNow, "sha-hd", "test")));
+            SignedFiles.Setup(f => f.Verify(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string?>()))
+                .Returns((int id, string t, string? _) => (SignedFileState.Ok, new SignedFileEntry(t, $"sha-{id}-{t}", 4000, 3000, 1, DateTime.UtcNow, "sha-hd", "test")));
 
             Payments.SetupGet(p => p.IsConfigured).Returns(true);
             Payments.Setup(p => p.CreateSessionAsync(It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),

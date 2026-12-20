@@ -37,6 +37,7 @@ namespace Mimiarte.Api.Services.Orders
 
         private readonly Mimiarte.Api.Services.Translations.TranslationService? _translations;
         private readonly ISignedPrintFileStore? _signedFiles;
+        private readonly IPrintFileStorage? _printFiles;
 
         /// <summary>Code renvoyé quand l'envoi attend un fichier signé (manquant ou altéré).</summary>
         public const string SignedFileCode = "FICHIER_SIGNE";
@@ -50,8 +51,10 @@ namespace Mimiarte.Api.Services.Orders
             Mimiarte.Api.Services.Tracking.ICarrierTrackingService? tracking = null,
             IOptionsMonitor<Mimiarte.Api.Services.Tracking.TrackingOptions>? trackingOptions = null,
             Mimiarte.Api.Services.Translations.TranslationService? translations = null,
-            ISignedPrintFileStore? signedFiles = null)
+            ISignedPrintFileStore? signedFiles = null,
+            IPrintFileStorage? printFiles = null)
         {
+            _printFiles = printFiles;   // HD actuel : son sha256 doit être la source des fichiers signés (sans lui : rien ne part)
             _signedFiles = signedFiles;   // sans magasin : aucun fichier signé, donc rien ne part (jamais de repli sur le HD)
             _translations = translations;   // titres des œuvres dans la langue de la commande (facultatif pour les tests)
             _tracking = tracking;   // suivi des colis chez le transporteur (facultatif pour les tests)
@@ -238,6 +241,7 @@ namespace Mimiarte.Api.Services.Orders
             var lifetime = TimeSpan.FromDays(Math.Max(1, _options.Value.PrintFileLinkDays));
             var items = new List<FulfillmentItem>();
             var sentFiles = new List<string>();
+            var hdShas = new Dictionary<int, string?>();
             foreach (var item in order.Items)
             {
                 var artwork = await _artworks.GetArtworkByIdAsync(item.ArtworkId);
@@ -247,11 +251,16 @@ namespace Mimiarte.Api.Services.Orders
                 if (tranche == null)
                     return await FailSubmitAsync(order, author, $"taille réelle inconnue pour « {item.ArtworkTitle} » ({item.Support} {item.Size}) : tranche du fichier signé impossible à choisir.");
 
-                var (state, entry) = _signedFiles?.Verify(item.ArtworkId, tranche) ?? (SignedFileState.Missing, null);
+                if (!hdShas.TryGetValue(item.ArtworkId, out var hdSha))
+                    hdShas[item.ArtworkId] = hdSha = _printFiles?.Sha256Of(artwork.PrintFilePath);
+                var (state, entry) = _signedFiles?.Verify(item.ArtworkId, tranche, hdSha) ?? (SignedFileState.Missing, null);
                 if (state != SignedFileState.Ok || entry == null)
-                    return await SuspendForSignedFileAsync(order, author, state == SignedFileState.Altered
-                        ? $"Fichier signé {tranche} altéré pour « {item.ArtworkTitle} » (empreinte différente du manifeste) : redéposez-le, puis Renvoyer au fabricant."
-                        : $"Fichier signé {tranche} manquant pour « {item.ArtworkTitle} » : déposez-le, puis Renvoyer au fabricant.");
+                    return await SuspendForSignedFileAsync(order, author, state switch
+                    {
+                        SignedFileState.Altered => $"Fichier signé {tranche} altéré pour « {item.ArtworkTitle} » (empreinte différente du manifeste) : redéposez-le, puis Renvoyer au fabricant.",
+                        SignedFileState.Obsolete => $"Fichier signé {tranche} tiré d’un ancien HD pour « {item.ArtworkTitle} » (HD remplacé, absent ou illisible) : redéposez-le, puis Renvoyer au fabricant.",
+                        _ => $"Fichier signé {tranche} manquant pour « {item.ArtworkTitle} » : déposez-le, puis Renvoyer au fabricant.",
+                    });
 
                 var url = _links.CreateSignedUrl(item.ArtworkId, tranche, lifetime);
                 items.Add(new FulfillmentItem(new PrintSpec(item.Support, item.Size, item.Frame, item.Mat), url, item.Quantity, order.Number));

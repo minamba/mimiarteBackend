@@ -230,11 +230,10 @@ namespace Mimiarte.Api.Builders.impl
                 _printFiles.Delete(stored.RelativePath);
                 throw;
             }
-            if (artwork.PrintFilePath != stored.RelativePath)
-            {
-                _printFiles.Delete(artwork.PrintFilePath);
-                _signedFiles?.DeleteAll(id);   // tirés de l'ancien HD : ils ne lui correspondent plus
-            }
+            if (artwork.PrintFilePath != stored.RelativePath) _printFiles.Delete(artwork.PrintFilePath);
+            // Tout remplacement réussi du HD, même sous le même nom : les fichiers signés tirés de l'ancien HD ne lui
+            // correspondent plus (un remplacement se juge par l'empreinte, jamais par le nom ; Verify contrôle aussi la source).
+            _signedFiles?.DeleteAll(id);
 
             _logger.LogInformation("Fichier d'impression de l'œuvre {Id} : {Width}×{Height}.", id, stored.Width, stored.Height);
             return OperationResult<ArtworkViewModel>.Ok(_mapper.Map<ArtworkViewModel>(updated));

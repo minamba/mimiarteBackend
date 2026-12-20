@@ -7,15 +7,23 @@ namespace Mimiarte.Api.Services.PrintFiles
     /// <summary>Une tranche déposée, telle que notée dans le manifeste.</summary>
     public sealed record SignedFileEntry(string Tranche, string Sha256, int Width, int Height, long Bytes, DateTime Date, string? Source, string? Author);
 
-    public enum SignedFileState { Ok, Missing, Altered }
+    /// <summary>
+    /// Ok : fichier intact ET tiré du HD actuel. Missing : absent. Altered : sha256 du fichier ≠ manifeste.
+    /// Obsolete : intact, mais tiré d'un autre HD (source du manifeste ≠ sha256 du HD actuel, ou HD absent / illisible).
+    /// </summary>
+    public enum SignedFileState { Ok, Missing, Altered, Obsolete }
 
     public interface ISignedPrintFileStore
     {
         /// <summary>Tranches déposées pour une œuvre (manifeste), par tranche.</summary>
         IReadOnlyDictionary<string, SignedFileEntry> List(int artworkId);
 
-        /// <summary>Relit le fichier d'une tranche et compare son sha256 à celui du manifeste.</summary>
-        (SignedFileState State, SignedFileEntry? Entry) Verify(int artworkId, string tranche);
+        /// <summary>
+        /// Relit le fichier d'une tranche et compare son sha256 à celui du manifeste, PUIS la source notée au manifeste au
+        /// sha256 du HD actuel (<paramref name="currentHdSha256"/> ; null = HD absent ou illisible → Obsolete). Un
+        /// remplacement du HD se juge par l'empreinte, jamais par le nom.
+        /// </summary>
+        (SignedFileState State, SignedFileEntry? Entry) Verify(int artworkId, string tranche, string? currentHdSha256);
 
         /// <summary>Range un fichier déjà contrôlé (temporaire dans le dossier de l'œuvre) et met le manifeste à jour.</summary>
         void Commit(int artworkId, string tempPath, SignedFileEntry entry);
@@ -80,16 +88,20 @@ namespace Mimiarte.Api.Services.PrintFiles
             }
         }
 
-        public (SignedFileState State, SignedFileEntry? Entry) Verify(int artworkId, string tranche)
+        public (SignedFileState State, SignedFileEntry? Entry) Verify(int artworkId, string tranche, string? currentHdSha256)
         {
             if (!SignatureTranche.IsValid(tranche)) return (SignedFileState.Missing, null);
             var file = PathOf(artworkId, tranche);
             if (file == null || !List(artworkId).TryGetValue(tranche, out var entry)) return (SignedFileState.Missing, null);
             var sha = ISignedPrintFileStore.Sha256Of(file);
-            return string.Equals(sha, entry.Sha256, StringComparison.OrdinalIgnoreCase)
-                ? (SignedFileState.Ok, entry)
-                : (SignedFileState.Altered, entry);
+            if (!string.Equals(sha, entry.Sha256, StringComparison.OrdinalIgnoreCase)) return (SignedFileState.Altered, entry);
+            return IsFromHd(entry, currentHdSha256) ? (SignedFileState.Ok, entry) : (SignedFileState.Obsolete, entry);
         }
+
+        /// <summary>Vrai si l'entrée a été tirée du HD dont le sha256 est donné (null ou vide = jamais).</summary>
+        public static bool IsFromHd(SignedFileEntry entry, string? currentHdSha256) =>
+            !string.IsNullOrWhiteSpace(currentHdSha256) && !string.IsNullOrWhiteSpace(entry.Source)
+            && string.Equals(entry.Source, currentHdSha256, StringComparison.OrdinalIgnoreCase);
 
         public string NewTempPath(int artworkId)
         {

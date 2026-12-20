@@ -70,10 +70,11 @@ namespace Mimiarte.Api.Tests.PrintFiles
         [Theory]
         [InlineData(SignedFileState.Missing, "Fichier signé G manquant pour « Confluence » : déposez-le, puis Renvoyer au fabricant.")]
         [InlineData(SignedFileState.Altered, "Fichier signé G altéré pour « Confluence »")]
+        [InlineData(SignedFileState.Obsolete, "Fichier signé G tiré d’un ancien HD pour « Confluence »")]
         public async Task Tranche_absente_ou_alteree_rien_ne_part_point_d_attention_statut_inchange(SignedFileState state, string attention)
         {
             var (kit, order) = ThreeLines();
-            kit.SignedFiles.Setup(f => f.Verify(7, "G")).Returns((state, state == SignedFileState.Missing ? null
+            kit.SignedFiles.Setup(f => f.Verify(7, "G", It.IsAny<string?>())).Returns((state, state == SignedFileState.Missing ? null
                 : new SignedFileEntry("G", "sha-manifeste", 4000, 3000, 1, DateTime.UtcNow, "sha-hd", "test")));
 
             var result = await kit.Workflow.SubmitAsync(order, "admin@mimiarte.test");
@@ -93,7 +94,7 @@ namespace Mimiarte.Api.Tests.PrintFiles
             kit.Mode = Mimiarte.Domain.Site.SiteModes.Maintenance;
             var result = await kit.Workflow.SubmitAsync(order, "admin@mimiarte.test");
             Assert.Equal(PaymentGateRules.Code, result.Code);
-            kit.SignedFiles.Verify(f => f.Verify(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
+            kit.SignedFiles.Verify(f => f.Verify(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
         }
 
         [Fact]
@@ -128,15 +129,15 @@ namespace Mimiarte.Api.Tests.PrintFiles
         {
             var s = Store();
             Put(s, 3, "M", "signe-M");
-            Assert.Equal(SignedFileState.Ok, s.Verify(3, "M").State);
-            Assert.Equal(SignedFileState.Missing, s.Verify(3, "G").State);
+            Assert.Equal(SignedFileState.Ok, s.Verify(3, "M", "hd").State);
+            Assert.Equal(SignedFileState.Missing, s.Verify(3, "G", "hd").State);
             Assert.True(File.Exists(Path.Combine(_root, "print", "signe", "3", "manifeste.json")));
 
             File.WriteAllText(s.PathOf(3, "M")!, "trafique");
-            Assert.Equal(SignedFileState.Altered, s.Verify(3, "M").State);
+            Assert.Equal(SignedFileState.Altered, s.Verify(3, "M", "hd").State);
 
             s.DeleteAll(3);
-            Assert.Equal(SignedFileState.Missing, s.Verify(3, "M").State);
+            Assert.Equal(SignedFileState.Missing, s.Verify(3, "M", "hd").State);
             Assert.False(Directory.Exists(Path.Combine(_root, "print", "signe", "3")));
         }
 
@@ -148,7 +149,20 @@ namespace Mimiarte.Api.Tests.PrintFiles
             Put(s, 4, "G", "g");
             Put(s, 4, "G", "g2");
             Assert.Equal(new[] { "G", "P" }, s.List(4).Keys.OrderBy(k => k));
-            Assert.Equal(SignedFileState.Ok, s.Verify(4, "G").State);
+            Assert.Equal(SignedFileState.Ok, s.Verify(4, "G", "hd").State);
+        }
+
+        [Theory]
+        [InlineData("hd", SignedFileState.Ok)]
+        [InlineData("HD", SignedFileState.Ok)]
+        [InlineData("autre-hd", SignedFileState.Obsolete)]
+        [InlineData("", SignedFileState.Obsolete)]
+        [InlineData(null, SignedFileState.Obsolete)]
+        public void Verify_refuse_une_entree_tiree_d_un_autre_HD(string? currentHd, SignedFileState expected)
+        {
+            var s = Store();
+            Put(s, 5, "M", "signe-M");   // source notée au manifeste : « hd »
+            Assert.Equal(expected, s.Verify(5, "M", currentHd).State);
         }
     }
 
@@ -174,6 +188,8 @@ namespace Mimiarte.Api.Tests.PrintFiles
         }
 
         public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+
+        private static string Sha(byte[] b) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b)).ToLowerInvariant();
 
         private SignedPrintFileStore StoreOnDisk() => new(_root, NullLogger<SignedPrintFileStore>.Instance);
 
@@ -236,7 +252,7 @@ namespace Mimiarte.Api.Tests.PrintFiles
             var store = StoreOnDisk();
             var r = await Service(store).UploadAsync(9, "m", File(Jpeg(HdW, HdH, SKColors.Red)), false, "admin@test");
             Assert.Equal(OperationStatus.Success, r.Status);
-            Assert.Equal(SignedFileState.Ok, store.Verify(9, "M").State);
+            Assert.Equal(SignedFileState.Ok, store.Verify(9, "M", Sha(_hd)).State);
             var e = store.List(9)["M"];
             Assert.Equal((HdW, HdH, "admin@test"), (e.Width, e.Height, e.Author));
             Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(_hd)).ToLowerInvariant(), e.Source);
@@ -316,6 +332,29 @@ namespace Mimiarte.Api.Tests.PrintFiles
             var other = Jpeg(HdW, HdH, SKColors.Blue);
             await service.UploadAsync(9, "M", File(other), false, "c@test");
             Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(other)).ToLowerInvariant(), store.List(9)["M"].Sha256);
+        }
+
+        [Fact]
+        public async Task HD_remplace_meme_nom_la_tranche_n_est_plus_presente_et_se_redepose()
+        {
+            var store = StoreOnDisk();
+            var service = Service(store);
+            var signe = Jpeg(HdW, HdH, SKColors.Red);
+            await service.UploadAsync(9, "M", File(signe), false, "a@test");
+
+            var nouveauHd = Jpeg(HdW, HdH, SKColors.DarkGray);   // même nom « print/hd.jpg », autre contenu
+            _hdStorage.Setup(h => h.Open("print/hd.jpg")).Returns(() => (new MemoryStream(nouveauHd), "image/jpeg"));
+
+            Assert.Equal(SignedFileState.Obsolete, store.Verify(9, "M", Sha(nouveauHd)).State);
+            var view = await service.GetAsync(9);
+            var m = view.Value!.Tranches.Single(t => t.Tranche == "M");
+            Assert.False(m.Present);
+            Assert.True(m.Obsolete);
+
+            // Même fichier signé redéposé : il est réécrit avec la nouvelle source (pas « déjà présent »).
+            await service.UploadAsync(9, "M", File(signe), false, "b@test");
+            Assert.Equal((Sha(nouveauHd), "b@test"), (store.List(9)["M"].Source, store.List(9)["M"].Author));
+            Assert.Equal(SignedFileState.Ok, store.Verify(9, "M", Sha(nouveauHd)).State);
         }
 
         [Fact]
@@ -408,6 +447,31 @@ namespace Mimiarte.Api.Tests.PrintFiles
             var (builder, signed, _) = Make();
             await builder.UpdatePrintFileAsync(9, new Mock<IFormFile>().Object);
             signed.Verify(s => s.DeleteAll(9), Times.Once);
+        }
+
+        [Fact]
+        public async Task HD_remplace_sous_le_meme_nom_fichiers_signes_supprimes_et_nouveau_HD_garde()
+        {
+            var (builder, signed, hd) = Make();
+            hd.Setup(h => h.SaveAsync(It.IsAny<IFormFile>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StoredPrintFile("print/ancien.jpg", 4000, 3000, 1, "image/jpeg"));   // même RelativePath que l'actuel
+
+            var r = await builder.UpdatePrintFileAsync(9, new Mock<IFormFile>().Object);
+
+            Assert.Equal(OperationStatus.Success, r.Status);
+            signed.Verify(s => s.DeleteAll(9), Times.Once);
+            hd.Verify(h => h.Delete(It.IsAny<string?>()), Times.Never);   // le nouveau HD, rangé sous ce nom, n'est pas effacé
+        }
+
+        [Fact]
+        public async Task HD_refuse_fichiers_signes_gardes()
+        {
+            var (builder, signed, hd) = Make();
+            hd.Setup(h => h.SaveAsync(It.IsAny<IFormFile>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new ImageValidationException("Format non pris en charge."));
+            var r = await builder.UpdatePrintFileAsync(9, new Mock<IFormFile>().Object);
+            Assert.Equal(OperationStatus.Invalid, r.Status);
+            signed.Verify(s => s.DeleteAll(It.IsAny<int>()), Times.Never);
         }
 
         [Fact]
