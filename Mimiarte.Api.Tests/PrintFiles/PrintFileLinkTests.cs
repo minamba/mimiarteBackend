@@ -226,4 +226,43 @@ namespace Mimiarte.Api.Tests.PrintFiles
             Assert.IsType<NotFoundResult>(await Controller().DownloadSigned(SignedToken()));
         }
     }
+    /// <summary>Production : l'injection de dépendances fournit bien le stockage du HD à OrderWorkflow (sinon aucune commande ne partirait).</summary>
+    public class OrderWorkflowInjectionTests
+    {
+        [Fact]
+        public void Le_conteneur_injecte_le_stockage_HD_et_le_magasin_signe()
+        {
+            var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+            void Mock<T>() where T : class => Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, new Mock<T>().Object);
+            Mock<Mimiarte.Domain.Repositories.IOrderRepository>();
+            Mock<Mimiarte.Domain.Fulfillment.IFulfillmentProviderResolver>();
+            Mock<IPrintFileLinkService>();
+            Mock<IArtworkService>();
+            Mock<Mimiarte.Api.Services.IEmailService>();
+            Mock<Mimiarte.Api.Services.Orders.IPaymentGateway>();
+            Mock<Mimiarte.Api.Services.Orders.IPaymentGate>();
+            var env = new Mock<IWebHostEnvironment>();
+            env.SetupGet(e => e.EnvironmentName).Returns(Environments.Production);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, env.Object);
+            var monitor = new Mock<Microsoft.Extensions.Options.IOptionsMonitor<Mimiarte.Api.Services.Orders.OrderOptions>>();
+            monitor.SetupGet(m => m.CurrentValue).Returns(new Mimiarte.Api.Services.Orders.OrderOptions { SiteUrl = "https://site.test" });
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services, monitor.Object);
+            Mock<Microsoft.Extensions.Options.IOptionsSnapshot<Mimiarte.Api.Services.Orders.OrderOptions>>();
+            Mock<IPrintFileStorage>();
+            Mock<ISignedPrintFileStore>();
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IConfiguration>(services, new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["PrintFiles:PublicBaseUrl"] = "https://api.test" }).Build());
+            Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(services);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<Mimiarte.Api.Services.Orders.SiteUrls>(services);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddScoped<Mimiarte.Api.Services.Orders.OrderWorkflow>(services);
+
+            using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+            var workflow = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Mimiarte.Api.Services.Orders.OrderWorkflow>(provider);
+
+            object? Field(string name) => typeof(Mimiarte.Api.Services.Orders.OrderWorkflow)
+                .GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(workflow);
+            Assert.NotNull(Field("_printFiles"));
+            Assert.NotNull(Field("_signedFiles"));
+        }
+    }
 }
