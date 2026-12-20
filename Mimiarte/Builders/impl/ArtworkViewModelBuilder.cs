@@ -26,12 +26,14 @@ namespace Mimiarte.Api.Builders.impl
         private readonly IOfferCalculator _offers;
         private readonly ILogger<ArtworkViewModelBuilder> _logger;
         private readonly IArtworkThumbnails? _thumbnails;
+        private readonly ISignedPrintFileStore? _signedFiles;
 
         /// <param name="thumbnails">Vignettes des cartes (facultatif : sans lui, l'API ne renvoie que imagePath, comme avant).</param>
         public ArtworkViewModelBuilder(IMapper mapper, IArtworkService artworkService, ICollectionService collectionService,
             IFileStorageService storage, IPrintFileStorage printFiles, IPrintFileLinkService printLinks, IOfferCalculator offers,
-            ILogger<ArtworkViewModelBuilder> logger, IArtworkThumbnails? thumbnails = null)
+            ILogger<ArtworkViewModelBuilder> logger, IArtworkThumbnails? thumbnails = null, ISignedPrintFileStore? signedFiles = null)
         {
+            _signedFiles = signedFiles;   // fichiers signés : supprimés quand le HD dont ils sont tirés change ou disparaît
             _thumbnails = thumbnails;
             _offers = offers ?? throw new ArgumentNullException(nameof(offers));
             _printFiles = printFiles ?? throw new ArgumentNullException(nameof(printFiles));
@@ -137,6 +139,7 @@ namespace Mimiarte.Api.Builders.impl
                 _storage.DeleteImage(artwork.ImagePath);
                 _thumbnails?.Delete(artwork.ImagePath);
                 _printFiles.Delete(artwork.PrintFilePath);
+                _signedFiles?.DeleteAll(id);
                 _logger.LogWarning("Œuvre {Id} supprimée.", id);
             }
             return OperationResult<bool>.Ok(deleted);
@@ -227,7 +230,11 @@ namespace Mimiarte.Api.Builders.impl
                 _printFiles.Delete(stored.RelativePath);
                 throw;
             }
-            if (artwork.PrintFilePath != stored.RelativePath) _printFiles.Delete(artwork.PrintFilePath);
+            if (artwork.PrintFilePath != stored.RelativePath)
+            {
+                _printFiles.Delete(artwork.PrintFilePath);
+                _signedFiles?.DeleteAll(id);   // tirés de l'ancien HD : ils ne lui correspondent plus
+            }
 
             _logger.LogInformation("Fichier d'impression de l'œuvre {Id} : {Width}×{Height}.", id, stored.Width, stored.Height);
             return OperationResult<ArtworkViewModel>.Ok(_mapper.Map<ArtworkViewModel>(updated));
@@ -239,6 +246,7 @@ namespace Mimiarte.Api.Builders.impl
             if (artwork == null) return OperationResult<ArtworkViewModel>.NotFound("Œuvre introuvable.");
             var updated = await _artworkService.SetPrintFileAsync(id, null, null, null, null);
             _printFiles.Delete(artwork.PrintFilePath);
+            _signedFiles?.DeleteAll(id);
             return OperationResult<ArtworkViewModel>.Ok(_mapper.Map<ArtworkViewModel>(updated));
         }
 

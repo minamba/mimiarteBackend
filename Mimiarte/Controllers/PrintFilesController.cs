@@ -21,8 +21,12 @@ namespace Mimiarte.Api.Controllers
         private readonly IArtworkService _artworks;
         private readonly ILogger<PrintFilesController> _logger;
 
-        public PrintFilesController(IPrintFileLinkService links, IPrintFileStorage files, IArtworkService artworks, ILogger<PrintFilesController> logger)
+        private readonly ISignedPrintFileStore? _signed;
+
+        public PrintFilesController(IPrintFileLinkService links, IPrintFileStorage files, IArtworkService artworks, ILogger<PrintFilesController> logger,
+            ISignedPrintFileStore? signed = null)
         {
+            _signed = signed;
             _links = links;
             _files = files;
             _artworks = artworks;
@@ -45,6 +49,22 @@ namespace Mimiarte.Api.Controllers
             var (stream, type) = opened.Value;
             var name = $"{artwork!.Slug}{Path.GetExtension(artwork.PrintFilePath)}";
             return File(stream, type, name, enableRangeProcessing: true);
+        }
+
+        /// <summary>Fichier signé d'une tranche (P, M, G) : lien signé et non expiré seulement, sha256 du manifeste revérifié.</summary>
+        [HttpGet("signe/{token}")]
+        public async Task<IActionResult> DownloadSigned(string token)
+        {
+            if (_links.ValidateSigned(token) is not { } t || _signed == null) return NotFound();
+            var (state, _) = _signed.Verify(t.ArtworkId, t.Tranche);
+            var path = state == SignedFileState.Ok ? _signed.PathOf(t.ArtworkId, t.Tranche) : null;
+            var artwork = path == null ? null : await _artworks.GetArtworkByIdAsync(t.ArtworkId);
+            if (path == null || artwork == null) return NotFound();
+
+            _logger.LogInformation("Fichier signé {Tranche} de l'œuvre {Id} téléchargé ({Agent}).", t.Tranche, t.ArtworkId, Request.Headers.UserAgent.ToString());
+            Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
+            Response.Headers.CacheControl = "private, no-store";
+            return PhysicalFile(path, "image/jpeg", $"{artwork.Slug}-signe-{t.Tranche}.jpg", enableRangeProcessing: true);
         }
     }
 }

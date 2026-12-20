@@ -36,6 +36,10 @@ namespace Mimiarte.Api.Services.Orders
         private readonly IOptionsMonitor<Mimiarte.Api.Services.Tracking.TrackingOptions>? _trackingOptions;
 
         private readonly Mimiarte.Api.Services.Translations.TranslationService? _translations;
+        private readonly ISignedPrintFileStore? _signedFiles;
+
+        /// <summary>Code renvoyé quand l'envoi attend un fichier signé (manquant ou altéré).</summary>
+        public const string SignedFileCode = "FICHIER_SIGNE";
 
         public OrderWorkflow(IOrderRepository orders, IFulfillmentProviderResolver providers, IPrintFileLinkService links,
             IArtworkService artworks, IEmailService email, IPaymentGateway payments, IPaymentGate gate, SiteUrls urls,
@@ -45,8 +49,10 @@ namespace Mimiarte.Api.Services.Orders
             Mimiarte.Api.Services.Emails.IOrderEmailTemplates? orderTemplates = null,
             Mimiarte.Api.Services.Tracking.ICarrierTrackingService? tracking = null,
             IOptionsMonitor<Mimiarte.Api.Services.Tracking.TrackingOptions>? trackingOptions = null,
-            Mimiarte.Api.Services.Translations.TranslationService? translations = null)
+            Mimiarte.Api.Services.Translations.TranslationService? translations = null,
+            ISignedPrintFileStore? signedFiles = null)
         {
+            _signedFiles = signedFiles;   // sans magasin : aucun fichier signé, donc rien ne part (jamais de repli sur le HD)
             _translations = translations;   // titres des œuvres dans la langue de la commande (facultatif pour les tests)
             _tracking = tracking;   // suivi des colis chez le transporteur (facultatif pour les tests)
             _trackingOptions = trackingOptions;
@@ -198,8 +204,9 @@ namespace Mimiarte.Api.Services.Orders
 
         /// <summary>
         /// Envoie la commande au fabricant actif (Fulfillment:Provider, repli manuel si non configuré).
-        /// Le fichier d'impression HD est transmis par lien signé temporaire ; sans fichier HD, la meilleure image
-        /// disponible est envoyée et un point d'attention est créé pour l'équipe.
+        /// Chaque ligne part avec le fichier SIGNÉ de sa tranche (P, M ou G, <see cref="SignatureTranche"/>), par lien signé
+        /// temporaire. Fichier de la tranche absent ou altéré : rien ne part, la commande reste « confirmée » avec un point
+        /// d'attention (jamais de repli sur le HD non signé ni sur l'image du site).
         /// </summary>
         public async Task<OperationResult<Order>> SubmitAsync(Order order, string author, bool confirmUncertain = false)
         {
@@ -230,20 +237,25 @@ namespace Mimiarte.Api.Services.Orders
             var provider = _providers.Current;
             var lifetime = TimeSpan.FromDays(Math.Max(1, _options.Value.PrintFileLinkDays));
             var items = new List<FulfillmentItem>();
-            var missingHd = new List<string>();
+            var sentFiles = new List<string>();
             foreach (var item in order.Items)
             {
                 var artwork = await _artworks.GetArtworkByIdAsync(item.ArtworkId);
-                string? url;
-                if (!string.IsNullOrWhiteSpace(artwork?.PrintFilePath)) url = _links.CreateUrl(item.ArtworkId, lifetime);
-                else
-                {
-                    url = _urls.Media(artwork?.ImagePath ?? item.ArtworkImage);
-                    missingHd.Add(item.ArtworkTitle);
-                }
-                if (url == null)
-                    return await FailSubmitAsync(order, author, $"aucune image pour « {item.ArtworkTitle} ».");
+                if (artwork == null)
+                    return await FailSubmitAsync(order, author, $"œuvre « {item.ArtworkTitle} » introuvable.");
+                var tranche = TrancheOf(artwork, item);
+                if (tranche == null)
+                    return await FailSubmitAsync(order, author, $"taille réelle inconnue pour « {item.ArtworkTitle} » ({item.Support} {item.Size}) : tranche du fichier signé impossible à choisir.");
+
+                var (state, entry) = _signedFiles?.Verify(item.ArtworkId, tranche) ?? (SignedFileState.Missing, null);
+                if (state != SignedFileState.Ok || entry == null)
+                    return await SuspendForSignedFileAsync(order, author, state == SignedFileState.Altered
+                        ? $"Fichier signé {tranche} altéré pour « {item.ArtworkTitle} » (empreinte différente du manifeste) : redéposez-le, puis Renvoyer au fabricant."
+                        : $"Fichier signé {tranche} manquant pour « {item.ArtworkTitle} » : déposez-le, puis Renvoyer au fabricant.");
+
+                var url = _links.CreateSignedUrl(item.ArtworkId, tranche, lifetime);
                 items.Add(new FulfillmentItem(new PrintSpec(item.Support, item.Size, item.Frame, item.Mat), url, item.Quantity, order.Number));
+                sentFiles.Add($"« {item.ArtworkTitle} » {item.Support} {item.Size} : fichier signé {tranche}, sha256 {entry.Sha256}");
             }
 
             // Destinataire : celui de l'adresse de livraison (carnet), sinon le client.
@@ -285,21 +297,40 @@ namespace Mimiarte.Api.Services.Orders
             var status = OrderTracking.FromFulfillment(result.Status);
             order.Status = OrderStatuses.Rank(status) >= OrderStatuses.Rank(OrderStatuses.Preparation) ? status : OrderStatuses.Preparation;
             Log(order, order.Status, $"Envoyée à {provider.DisplayName} (référence {result.ProviderOrderId}).", author);
+            foreach (var line in sentFiles) Log(order, null, $"Fichier envoyé : {line}.", OrderAuthors.System);
             foreach (var w in result.Warnings) Log(order, null, $"{provider.DisplayName} : {w}", OrderAuthors.Provider);
 
             var attention = new List<string>();
-            if (missingHd.Count > 0)
-            {
-                var text = $"Fichier HD manquant pour {string.Join(", ", missingHd.Distinct().Select(t => $"« {t} »"))} : l’image du site a été envoyée. Vérifiez la qualité ou ajoutez le fichier HD puis renvoyez.";
-                attention.Add(text);
-                Log(order, null, $"Incident : {text}", OrderAuthors.System);
-            }
             if (provider.Name == ManualFulfillmentProvider.ProviderName)
                 attention.Add("Fabrication manuelle : aucun fabricant automatique n’est configuré. Faites fabriquer et expédier cette commande, puis saisissez le suivi.");
             order.Attention = attention.Count > 0 ? string.Join(" ", attention) : null;
 
             await _orders.UpdateAsync(order);
             return OperationResult<Order>.Ok(order);
+        }
+
+        /// <summary>
+        /// Tranche du fichier signé d'une ligne : largeur horizontale réellement imprimée (orientation lue sur le fichier HD,
+        /// sinon sur l'image du site). Null si la taille réelle est inconnue.
+        /// </summary>
+        public static string? TrancheOf(Mimiarte.Domain.Models.Artwork artwork, OrderItem item)
+        {
+            var (w, h) = (artwork.PrintWidth ?? artwork.ImageWidth ?? 0, artwork.PrintHeight ?? artwork.ImageHeight ?? 0);
+            if (w <= 0 || h <= 0) return null;
+            return SignatureTranche.For(item.Support, item.Size, SignatureTranche.IsLandscape(w, h), item.Mat);
+        }
+
+        /// <summary>Fichier signé manquant ou altéré : rien ne part, la commande reste au même statut, point d'attention posé.</summary>
+        private async Task<OperationResult<Order>> SuspendForSignedFileAsync(Order order, string author, string message)
+        {
+            _logger.LogWarning("Commande {Number} : envoi au fabricant suspendu : {Message}", order.Number, message);
+            if (order.Attention != message)
+            {
+                order.Attention = message;
+                Log(order, null, message, author);
+                await _orders.UpdateAsync(order);
+            }
+            return OperationResult<Order>.Conflict(message, SignedFileCode);
         }
 
         /// <summary>Début du point d'attention posé après un envoi resté sans réponse (lu par <see cref="IsUncertainSubmit"/> et par l'admin).</summary>

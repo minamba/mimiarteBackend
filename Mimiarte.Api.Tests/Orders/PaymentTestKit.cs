@@ -34,6 +34,8 @@ namespace Mimiarte.Api.Tests.Orders
         public Mock<IArtworkService> Artworks { get; } = new();
         public Mock<IEmailService> Email { get; } = new();
         public Mock<IPrintFileLinkService> Links { get; } = new();
+        /// <summary>Fichiers signés (P, M, G) : présents et intacts par défaut (sha256 « sha-{id}-{tranche} »).</summary>
+        public Mock<ISignedPrintFileStore> SignedFiles { get; } = new();
 
         public IPaymentGate Gate { get; }
         public OrderWorkflow Workflow { get; }
@@ -79,8 +81,13 @@ namespace Mimiarte.Api.Tests.Orders
             Providers.Setup(p => p.Get(It.IsAny<string>())).Returns(Provider.Object);
 
             Artworks.Setup(a => a.GetArtworkByIdAsync(It.IsAny<int>()))
-                .ReturnsAsync((int id) => new Artwork { Id = id, Title = "Confluence", PrintFilePath = "hd/confluence.jpg", IsPublished = true });
+                .ReturnsAsync((int id) => new Artwork { Id = id, Title = "Confluence", PrintFilePath = "hd/confluence.jpg", IsPublished = true,
+                    PrintWidth = 4000, PrintHeight = 3000, ImageWidth = 2000, ImageHeight = 1500 });
             Links.Setup(l => l.CreateUrl(It.IsAny<int>(), It.IsAny<TimeSpan>())).Returns("https://api.test/print/lien-signe");
+            Links.Setup(l => l.CreateSignedUrl(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<TimeSpan>()))
+                .Returns((int id, string t, TimeSpan _) => $"https://api.test/api/print-files/signe/{id}-{t}");
+            SignedFiles.Setup(f => f.Verify(It.IsAny<int>(), It.IsAny<string>()))
+                .Returns((int id, string t) => (SignedFileState.Ok, new SignedFileEntry(t, $"sha-{id}-{t}", 4000, 3000, 1, DateTime.UtcNow, "sha-hd", "test")));
 
             Payments.SetupGet(p => p.IsConfigured).Returns(true);
             Payments.Setup(p => p.CreateSessionAsync(It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
@@ -103,7 +110,7 @@ namespace Mimiarte.Api.Tests.Orders
             var urls = new SiteUrls(config, env.Object, monitor.Object);
 
             Workflow = new OrderWorkflow(Orders.Object, Providers.Object, Links.Object, Artworks.Object, Email.Object, Payments.Object,
-                Gate, urls, options.Object, NullLogger<OrderWorkflow>.Instance);
+                Gate, urls, options.Object, NullLogger<OrderWorkflow>.Instance, signedFiles: SignedFiles.Object);
             Checkout = new CheckoutService(Pricer.Object, Orders.Object, Customers.Object, ModeRepository.Object, Payments.Object, Gate,
                 Workflow, urls, options.Object, env.Object, NullLogger<CheckoutService>.Instance);
         }

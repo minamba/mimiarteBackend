@@ -142,6 +142,8 @@ builder.Services.AddScoped<Mimiarte.Api.Services.Media.ThumbnailBackfill>();
 // Fichiers d'impression HD (stockage privé) et liens temporaires signés pour le fournisseur.
 builder.Services.AddScoped<IPrintFileStorage, PrintFileStorage>();
 builder.Services.AddSingleton<IPrintFileLinkService, PrintFileLinkService>();
+builder.Services.AddSingleton<ISignedPrintFileStore, SignedPrintFileStore>();   // fichiers signés P, M, G (sans migration)
+builder.Services.AddScoped<SignedPrintFileService>();
 
 // Création d'œuvres par IA (section « Ai ») : Claude écrit, kie.ai peint, traitement en arrière-plan.
 builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions.Section));
