@@ -48,12 +48,14 @@ namespace Mimiarte.Api.Services.Fulfillment
         public async Task<FulfillmentSubmitResult> SubmitAsync(FulfillmentOrderRequest request, CancellationToken ct = default)
         {
             EnsureConfigured();
+            var wrapping = CanvasWrapping(request.Items);
             var lines = request.Items.Select(item =>
             {
                 if (!TryMap(item.Spec, out var line, out var missing))
                     throw new FulfillmentException($"Produit non disponible chez Printumo ({item.Spec}) : {missing}.");
                 line["image_url"] = item.ImageUrl;
                 line["quantity"] = item.Quantity;
+                if (wrapping != null && IsCanvas(item.Spec)) line["canvas_wrapping"] = wrapping;
                 return line;
             }).ToList();
 
@@ -94,6 +96,29 @@ namespace Mimiarte.Api.Services.Fulfillment
             _logger.LogInformation("Commande {Reference} transmise à Printumo ({Id}).", request.Reference, id);
             var status = Str(payload, "status") is { } st ? MapImageOrderStatus(st) : FulfillmentStatus.Submitted;
             return new FulfillmentSubmitResult(Name, id, status, warnings);
+        }
+
+        public const string CanvasEdgeColorMissing = "Couleur du bord de toile non réglée (Fulfillment:Printumo:CanvasEdge:Color) : aucune toile n’est envoyée en bord miroir.";
+
+        private static bool IsCanvas(PrintSpec spec) => string.Equals(spec.Support, "toile", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Bord à poser sur chaque ligne toile (null : rien, bord miroir par défaut de Printumo). Style inconnu, ou couleur
+        /// unie sans couleur valable alors que la commande contient une toile : refus AVANT tout envoi.
+        /// </summary>
+        private Dictionary<string, object?>? CanvasWrapping(IReadOnlyList<FulfillmentItem> items)
+        {
+            var edge = _options.CanvasEdge;
+            if (string.IsNullOrWhiteSpace(edge?.Style) || !items.Any(i => IsCanvas(i.Spec))) return null;
+            var style = edge.Style.Trim().ToLowerInvariant();
+            if (!PrintumoCanvasEdge.Styles.Contains(style))
+                throw new FulfillmentException($"Bord de toile inconnu « {edge.Style} » (attendu : {string.Join(", ", PrintumoCanvasEdge.Styles)}).");
+            if (style != PrintumoCanvasEdge.SolidColor) return new Dictionary<string, object?> { ["wrap_type"] = style };
+            var color = edge.Color?.Trim();
+            if (string.IsNullOrEmpty(color)) throw new FulfillmentException(CanvasEdgeColorMissing);
+            if (!System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9A-Fa-f]{6}$"))
+                throw new FulfillmentException($"Couleur du bord de toile invalide « {color} » (attendu : #RRGGBB).");
+            return new Dictionary<string, object?> { ["wrap_type"] = style, ["wrap_color"] = color.ToUpperInvariant() };
         }
 
         // ------------------------------------------------------------------ suivi

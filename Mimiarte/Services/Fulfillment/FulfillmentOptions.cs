@@ -49,6 +49,28 @@ namespace Mimiarte.Api.Services.Fulfillment
 
         /// <summary>Nos supports (« papier », « toile »…) → leur description chez Printumo.</summary>
         public Dictionary<string, PrintumoSupport> Supports { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Bord des toiles (champ canvas_wrapping de chaque ligne toile). Vide : bord miroir de Printumo (défaut).</summary>
+        public PrintumoCanvasEdge CanvasEdge { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Bord des toiles (https://printumo.com/api-docs, « Canvas wrapping », lu le 20/12/2026) : chaque ligne toile peut
+    /// porter canvas_wrapping = {"wrap_type": "solid_color", "wrap_color": "#RRGGBB"}, ou "stretched", ou "mirrored"
+    /// (défaut si absent). Jamais sur une ligne papier (422 chez Printumo).
+    /// Style « solid_color » sans couleur : aucune toile ne part (sinon bord miroir : le M serait recopié sur la tranche).
+    /// La couleur n'a PAS de valeur par défaut : c'est Min's qui la choisit.
+    /// </summary>
+    public class PrintumoCanvasEdge
+    {
+        public const string SolidColor = "solid_color";
+        public static readonly string[] Styles = { "mirrored", "stretched", SolidColor };
+
+        /// <summary>« solid_color », « stretched » ou « mirrored » ; vide = rien n'est envoyé (miroir chez Printumo).</summary>
+        public string? Style { get; set; }
+
+        /// <summary>Couleur du bord uni, « #RRGGBB ».</summary>
+        public string? Color { get; set; }
     }
 
     public class PrintumoSupport
