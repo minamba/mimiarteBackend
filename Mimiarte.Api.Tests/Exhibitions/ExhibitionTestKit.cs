@@ -37,6 +37,14 @@ namespace Mimiarte.Api.Tests.Exhibitions
             return Task.FromResult(copy.Clone());
         }
 
+        public Task<bool> DeleteAsync(int id, CancellationToken ct = default)
+        {
+            var removed = Rows.RemoveAll(r => r.Id == id) > 0;
+            // Comme la clé étrangère SET NULL de la base : les collections qui l'avaient choisie repassent en automatique.
+            foreach (var s in Settings.Values.Where(s => s.ExhibitionId == id)) s.ExhibitionId = null;
+            return Task.FromResult(removed);
+        }
+
         public Task<ExhibitionRecord?> UpdateAsync(ExhibitionRecord record, CancellationToken ct = default)
         {
             var i = Rows.FindIndex(r => r.Id == record.Id);

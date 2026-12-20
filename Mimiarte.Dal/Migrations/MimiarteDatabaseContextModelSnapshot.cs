@@ -124,6 +124,55 @@ namespace Mimiarte.Dal.Migrations
                     b.ToTable("ai_generation_jobs", (string)null);
                 });
 
+            modelBuilder.Entity("Mimiarte.Dal.Entities.AmbientSound", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<long>("Bytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("content_type");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("FilePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("file_path");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Sha256")
+                        .IsUnique();
+
+                    b.ToTable("ambient_sounds", (string)null);
+                });
+
             modelBuilder.Entity("Mimiarte.Dal.Entities.AnalyticsHit", b =>
                 {
                     b.Property<long>("Id")
@@ -511,6 +560,27 @@ namespace Mimiarte.Dal.Migrations
                             Slug = "horizons",
                             SortOrder = 7
                         });
+                });
+
+            modelBuilder.Entity("Mimiarte.Dal.Entities.CollectionAmbientSound", b =>
+                {
+                    b.Property<int>("CollectionId")
+                        .HasColumnType("integer")
+                        .HasColumnName("collection_id");
+
+                    b.Property<int>("SoundId")
+                        .HasColumnType("integer")
+                        .HasColumnName("sound_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("CollectionId");
+
+                    b.HasIndex("SoundId");
+
+                    b.ToTable("collection_ambient_sounds", (string)null);
                 });
 
             modelBuilder.Entity("Mimiarte.Dal.Entities.CollectionExhibitionSettings", b =>
@@ -2680,6 +2750,25 @@ namespace Mimiarte.Dal.Migrations
                         .HasConstraintName("fk_artworks_collection");
 
                     b.Navigation("Collection");
+                });
+
+            modelBuilder.Entity("Mimiarte.Dal.Entities.CollectionAmbientSound", b =>
+                {
+                    b.HasOne("Mimiarte.Dal.Entities.Collection", "Collection")
+                        .WithMany()
+                        .HasForeignKey("CollectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mimiarte.Dal.Entities.AmbientSound", "Sound")
+                        .WithMany()
+                        .HasForeignKey("SoundId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Collection");
+
+                    b.Navigation("Sound");
                 });
 
             modelBuilder.Entity("Mimiarte.Dal.Entities.CollectionExhibitionSettings", b =>

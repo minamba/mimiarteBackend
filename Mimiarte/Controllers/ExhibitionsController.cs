@@ -131,6 +131,15 @@ namespace Mimiarte.Api.Controllers
         public async Task<IActionResult> Publish(int id)
             => ToResult(await _service.PublishAsync(id, CurrentUser(), HttpContext.RequestAborted));
 
+        /// <summary>Supprime une exposition en brouillon ou retirée (409 si publiée ou par défaut).</summary>
+        [HttpDelete("api/admin/exhibitions/{id:int}")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Expositions)]
+        [SwaggerResponse(200, "Exposition supprimée")]
+        [SwaggerResponse(404, "INTROUVABLE")]
+        [SwaggerResponse(409, "TRANSITION_INTERDITE (publiée ou par défaut)")]
+        public async Task<IActionResult> Delete(int id)
+            => ToResult(await _service.DeleteAsync(id, CurrentUser(), HttpContext.RequestAborted));
+
         [HttpPost("api/admin/exhibitions/{id:int}/withdraw")]
         [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Expositions)]
         [SwaggerResponse(409, "TRANSITION_INTERDITE (brouillon jamais publié)")]

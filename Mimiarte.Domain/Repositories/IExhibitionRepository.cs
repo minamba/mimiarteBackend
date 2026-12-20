@@ -15,6 +15,8 @@ namespace Mimiarte.Domain.Repositories
         Task<ExhibitionRecord> AddAsync(ExhibitionRecord record, CancellationToken ct = default);
         /// <summary>Enregistre tous les champs modifiables (titre, collection, état, scène, config, réglages, dates).</summary>
         Task<ExhibitionRecord?> UpdateAsync(ExhibitionRecord record, CancellationToken ct = default);
+        /// <summary>Supprime l'exposition ; les collections qui l'avaient choisie repassent en « Automatique » (clé étrangère SET NULL).</summary>
+        Task<bool> DeleteAsync(int id, CancellationToken ct = default);
 
         Task<CollectionExhibitionSettingsRecord?> GetCollectionSettingsAsync(int collectionId, CancellationToken ct = default);
         Task<IReadOnlyList<CollectionExhibitionSettingsRecord>> GetAllCollectionSettingsAsync(CancellationToken ct = default);

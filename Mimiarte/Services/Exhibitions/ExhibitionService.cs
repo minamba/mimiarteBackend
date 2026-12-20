@@ -198,10 +198,17 @@ namespace Mimiarte.Api.Services.Exhibitions
             SceneDigests[url] = (check.Bytes, check.Sha256!);
             if (current.SceneKind != SceneKinds.Glb || current.SceneUrl != url)
             {
+                var previous = current.SceneUrl;
                 current.SceneKind = SceneKinds.Glb;
                 current.SceneUrl = url;
                 current.UpdatedAt = DateTime.UtcNow;
                 current = await _repo.UpdateAsync(current, ct) ?? current;
+                // Scène remplacée : l'ancien fichier est supprimé du serveur (demande de l'utilisateur, 20/12/2026).
+                if (!string.IsNullOrEmpty(previous) && previous != url)
+                {
+                    _files.DeleteImage(previous);
+                    SceneDigests.TryRemove(previous, out _);
+                }
             }
             _logger.LogInformation("Scène GLB de {Code} : {Url} ({Bytes} octets) par {User}", current.Code, url, check.Bytes, user ?? "?");
             return ExhibitionResult<SceneUploadView>.Success(new SceneUploadView(url, check.Sha256!, check.Bytes, check.Warnings,
@@ -293,11 +300,7 @@ namespace Mimiarte.Api.Services.Exhibitions
             var error = ExhibitionImport.Parse(json, out var data);
             if (error != null) return Invalid<ImportResultView>(ExhibitionErrors.InvalidImport, error);
 
-            if (data!.SiteCollectionId is { } cid && await _collections.GetCollectionByIdAsync(cid) == null)
-                return Invalid<ImportResultView>(ExhibitionErrors.InvalidImport,
-                    $"« collectionId.siteCollectionId » = {cid} : aucune collection du site ne porte cet identifiant.");
-
-            var existing = await _repo.GetByCodeAsync(data.Code, ct);
+            var existing = await _repo.GetByCodeAsync(data!.Code, ct);
             if (existing != null)
             {
                 if (existing.IsDefault != data.IsDefault)
@@ -321,13 +324,18 @@ namespace Mimiarte.Api.Services.Exhibitions
             if (all.Any(e => e.Slug == data.Slug))
                 return ExhibitionResult<ImportResultView>.Fail(409, ExhibitionErrors.InvalidImport, $"Le slug « {data.Slug} » est déjà pris.");
 
+            // Le catalogue source peut être différent de celui de ce site.
+            var collectionId = data.SiteCollectionId;
+            if (collectionId is { } cid && await _collections.GetCollectionByIdAsync(cid) == null)
+                collectionId = null;
+
             var now = DateTime.UtcNow;
             var record = new ExhibitionRecord
             {
                 Code = data.Code,
                 Slug = data.Slug,
                 TitleJson = data.TitleJson,
-                CollectionId = data.IsDefault ? null : data.SiteCollectionId,
+                CollectionId = collectionId,
                 IsDefault = data.IsDefault,
                 Status = ExhibitionStatuses.Draft,
                 SceneKind = SceneKinds.Procedural,
@@ -357,6 +365,32 @@ namespace Mimiarte.Api.Services.Exhibitions
             var result = await ImportAsync(json, "demarrage", ct);
             if (!result.Ok) throw new InvalidOperationException($"Import de {data.Code} refusé : {result.Code} {result.Message}");
             return true;
+        }
+
+        /// <summary>
+        /// Supprime une exposition en brouillon ou retirée (jamais une exposition publiée : la retirer d'abord ; jamais
+        /// l'exposition par défaut, filet de toutes les collections et réimportée au démarrage). Les collections qui l'avaient
+        /// choisie repassent en « Automatique » ; le fichier de scène et la vignette sont effacés du dossier public.
+        /// </summary>
+        public async Task<ExhibitionResult<bool>> DeleteAsync(int id, string? user, CancellationToken ct = default)
+        {
+            var current = await _repo.GetByIdAsync(id, ct);
+            if (current == null) return NotFound<bool>();
+            if (current.IsDefault)
+                return ExhibitionResult<bool>.Fail(409, ExhibitionErrors.ForbiddenTransition,
+                    "L'exposition par défaut ne se supprime pas : c'est elle qui s'affiche quand une collection n'a pas d'exposition.");
+            if (current.Status == ExhibitionStatuses.Published)
+                return ExhibitionResult<bool>.Fail(409, ExhibitionErrors.ForbiddenTransition,
+                    "Exposition publiée : retirez-la d'abord, puis supprimez-la.");
+
+            if (!await _repo.DeleteAsync(id, ct)) return NotFound<bool>();
+            if (_files != null)
+            {
+                _files.DeleteImage(current.SceneUrl);
+                _files.DeleteImage(current.ThumbnailPath);
+            }
+            Journal(current.Code, "supprimee", user, Describe(current), "(supprimée)");
+            return ExhibitionResult<bool>.Success(true);
         }
 
         public Task<ExhibitionResult<TransitionResultView>> PublishAsync(int id, string? user, CancellationToken ct = default)

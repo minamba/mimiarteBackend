@@ -317,13 +317,13 @@ namespace Mimiarte.Api.Tests.Exhibitions
             Assert.True((await _service.PublishAsync(id, "test")).Ok);
             await AssertSceneServed(FileMin, first, ShaMin);
 
-            // nouvel envoi (autre sha) : l'ancienne URL 404 (fichier pourtant gardé), la nouvelle 200
+            // nouvel envoi (autre sha) : l'ancienne URL 404 et son fichier SUPPRIMÉ (20/12/2026), la nouvelle 200
             var second = OtherScene(first);
             var up = await _service.UploadSceneAsync(id, second, GlbSceneValidator.ContentType, "test");
             Assert.True(up.Ok, up.Message);
             var newFile = GlbSceneValidator.FileName(up.Value!.Sha256);
             Assert.NotEqual(FileMin, newFile);
-            Assert.True(File.Exists(Path.Combine(_dir, "expositions", "EXPO-TEST-E4", FileMin)));
+            Assert.False(File.Exists(Path.Combine(_dir, "expositions", "EXPO-TEST-E4", FileMin)));
             await AssertSceneNotFound("EXPO-TEST-E4", FileMin);
             await AssertSceneServed(newFile, second, up.Value.Sha256);
 

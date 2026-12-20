@@ -31,6 +31,15 @@ namespace Mimiarte.Dal.Repositories
             return ToModel(row);
         }
 
+        public async Task<bool> DeleteAsync(int id, CancellationToken ct = default)
+        {
+            var row = await _context.Exhibitions.FirstOrDefaultAsync(e => e.Id == id, ct);
+            if (row == null) return false;
+            _context.Exhibitions.Remove(row);
+            await SaveAsync(ct);
+            return true;
+        }
+
         public async Task<ExhibitionRecord?> UpdateAsync(ExhibitionRecord record, CancellationToken ct = default)
         {
             var row = await _context.Exhibitions.FirstOrDefaultAsync(e => e.Id == record.Id, ct);

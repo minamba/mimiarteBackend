@@ -116,14 +116,20 @@ namespace Mimiarte.Api.Tests.Exhibitions
         }
 
         [Fact]
-        public async Task Import_refuse_une_collection_inexistante_et_un_second_defaut()
+        public async Task Import_accepte_une_collection_absente_et_preserve_le_rattachement_local_au_reimport()
         {
             var kit = new ExhibitionTestKit();
             await kit.ImportDefaultAsync();
             var json = "{\"exhibitionId\":\"EXPO-X\",\"coordinateSystem\":{\"unit\":\"m\"},\"collectionId\":{\"siteCollectionId\":999}}";
             var r = await kit.Service.ImportAsync(json, "test");
-            Assert.Equal(400, r.HttpStatus);
-            Assert.Equal(ExhibitionErrors.InvalidImport, r.Code);
+            Assert.Equal(201, r.HttpStatus);
+            Assert.Null(r.Value!.Exhibition.CollectionId);
+            Assert.Equal(ExhibitionStatuses.Draft, r.Value.Exhibition.Status);
+
+            await kit.ImportDedicatedAsync("EXPO-Y", Horizons);
+            var updated = await kit.Service.ImportAsync(json.Replace("EXPO-X", "EXPO-Y"), "test");
+            Assert.Equal(200, updated.HttpStatus);
+            Assert.Equal(Horizons, updated.Value!.Exhibition.CollectionId);
 
             var otherDefault = "{\"exhibitionId\":\"EXPO-DEFAUT-02\",\"isDefault\":true,\"coordinateSystem\":{\"unit\":\"m\"}}";
             Assert.Equal(ExhibitionErrors.DefaultExists, (await kit.Service.ImportAsync(otherDefault, "test")).Code);
@@ -274,7 +280,7 @@ namespace Mimiarte.Api.Tests.Exhibitions
         {
             var admin = Actions().Where(m => m.GetCustomAttributes<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>()
                 .Any(h => h.Template!.StartsWith("api/admin/"))).ToList();
-            Assert.Equal(12, admin.Count);   // + POST / DELETE …/scene (E4), + aperçu et choix de l'exposition d'une collection
+            Assert.Equal(13, admin.Count);   // + POST / DELETE …/scene (E4), + aperçu et choix de l'exposition d'une collection, + DELETE (suppression)
             foreach (var m in admin)
             {
                 Assert.Contains(m.GetCustomAttributes<AuthorizeAttribute>(), a => a.Roles == Roles.Admin);

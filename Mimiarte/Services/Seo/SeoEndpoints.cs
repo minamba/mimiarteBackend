@@ -25,54 +25,16 @@ namespace Mimiarte.Api.Services.Seo
                     + "Disallow: /admin\n"
                     + "Disallow: /auth\n"
                     + "Disallow: /apercu-exposition\n"
+                    + "Disallow: /api/\n"   // réponses JSON de l'Api : rien à indexer (les images /media restent autorisées)
                     + "Allow: /\n\n"
                     + $"Sitemap: {urls.Site}/sitemap.xml\n",
                     "text/plain; charset=utf-8"));
 
-            app.MapGet("/sitemap.xml", async (SeoCatalog catalog, SeoPages pages, CancellationToken ct) =>
+            app.MapGet("/sitemap.xml", async (SeoCatalog catalog, SeoPages pages, SiteUrls urls, CancellationToken ct) =>
             {
                 var c = await catalog.GetAsync("fr", ct);
-                var entries = new List<(string Url, DateTime? Modified)>
-                {
-                    ("/", null), ("/collections", null), ("/expositions", null), ("/new", null), ("/best-sellers", null), ("/coups-de-coeur", null),
-                    ("/avis", null), ("/contact", null),
-                    ("/legal/mentions-legales", null), ("/legal/cgv", null), ("/legal/confidentialite", null), ("/legal/cookies", null),
-                };
-                entries.AddRange(c.Collections.SelectMany(x => new[] { ($"/collections/{x.Slug}", (DateTime?)null), ($"/expositions/{x.Slug}", null) }));
-                entries.AddRange(c.Artworks.Select(a => ($"/artworks/{a.Slug}", a.PublishedAt)));
-
-                var sb = new StringBuilder();
-                using (var w = XmlWriter.Create(sb, new XmlWriterSettings { Indent = true, Encoding = Encoding.UTF8 }))
-                {
-                    w.WriteStartDocument();
-                    w.WriteStartElement("urlset", "http://www.sitemaps.org/schemas/sitemap/0.9");
-                    w.WriteAttributeString("xmlns", "xhtml", null, "http://www.w3.org/1999/xhtml");
-                    foreach (var (rest, modified) in entries)
-                        foreach (var lang in SeoPages.All)
-                        {
-                            w.WriteStartElement("url");
-                            w.WriteElementString("loc", pages.Absolute(rest, lang));
-                            if (modified != null) w.WriteElementString("lastmod", modified.Value.ToString("yyyy-MM-dd"));
-                            foreach (var alt in SeoPages.All)
-                            {
-                                w.WriteStartElement("xhtml", "link", "http://www.w3.org/1999/xhtml");
-                                w.WriteAttributeString("rel", "alternate");
-                                w.WriteAttributeString("hreflang", SeoPages.Hreflang(alt));
-                                w.WriteAttributeString("href", pages.Absolute(rest, alt));
-                                w.WriteEndElement();
-                            }
-                            w.WriteStartElement("xhtml", "link", "http://www.w3.org/1999/xhtml");
-                            w.WriteAttributeString("rel", "alternate");
-                            w.WriteAttributeString("hreflang", "x-default");
-                            w.WriteAttributeString("href", pages.Absolute(rest, "fr"));
-                            w.WriteEndElement();
-                            w.WriteEndElement();
-                        }
-                    w.WriteEndElement();
-                }
-                // XmlWriter sur un StringBuilder annonce « utf-16 » : on corrige la déclaration.
-                var xml = sb.ToString().Replace("encoding=\"utf-16\"", "encoding=\"utf-8\"");
-                return Results.Text(xml, "application/xml; charset=utf-8");
+                var signals = await catalog.SignalsAsync(ct);
+                return Results.Text(SitemapXml(c, signals, pages, urls), "application/xml; charset=utf-8");
             });
 
             app.MapFallback(async (HttpContext ctx, SeoPages pages, IWebHostEnvironment env, ILoggerFactory logs) =>
@@ -111,6 +73,79 @@ namespace Mimiarte.Api.Services.Seo
                 ctx.Response.Headers.CacheControl = "no-cache";
                 return Results.Content(html, "text/html; charset=utf-8", Encoding.UTF8, page.Status);
             });
+        }
+
+        /// <summary>Plan du site : pages indexables dans les 7 langues (hreflang), dates de mise à jour et images (Google Images).</summary>
+        public static string SitemapXml(SeoCatalog.Snapshot c, SeoCatalog.Signals signals, SeoPages pages, SiteUrls urls)
+        {
+            // Dates de mise à jour : celle de l'œuvre ; pour une liste, sa dernière œuvre publiée.
+            var latest = c.Artworks.Max(a => a.PublishedAt);
+            var news = c.Artworks.Where(a => a.PublishedAt >= DateTime.UtcNow.AddDays(-SeoPages.NewPeriodDays)).Max(a => a.PublishedAt);
+            var none = Array.Empty<string>();
+            var entries = new List<(string Url, DateTime? Modified, IReadOnlyList<string> Images)>
+            {
+                ("/", latest, none), ("/collections", latest, none), ("/expositions", null, none), ("/new", news ?? latest, none),
+                ("/coups-de-coeur", null, none),
+                ("/avis", null, none), ("/contact", null, none),
+                ("/legal/mentions-legales", null, none), ("/legal/cgv", null, none), ("/legal/confidentialite", null, none), ("/legal/cookies", null, none),
+            };
+            // Best-sellers seulement avec de vraies ventes (sinon la page renvoie vers les coups de cœur).
+            if (signals.HasSales != false) entries.Add(("/best-sellers", null, none));
+            foreach (var col in c.Collections)
+            {
+                var works = c.Artworks.Where(a => a.CollectionId == col.Id).ToList();
+                var modified = works.Max(a => a.PublishedAt);
+                var images = new[] { urls.Media(col.CoverImagePath) }.Concat(works.Select(a => urls.Media(a.ImagePath)))
+                    .Where(u => u != null).Select(u => u!).Distinct().Take(1000).ToList();
+                // Pages vides (aucune œuvre, exposition indisponible) : servies mais « noindex », donc hors du plan du site.
+                if (SeoPages.Indexable(c, col, exhibition: false, signals)) entries.Add(($"/collections/{col.Slug}", modified, images));
+                if (SeoPages.Indexable(c, col, exhibition: true, signals)) entries.Add(($"/expositions/{col.Slug}", modified, none));
+            }
+            entries.AddRange(c.Artworks.Select(a => ($"/artworks/{a.Slug}", a.PublishedAt,
+                (IReadOnlyList<string>)(urls.Media(a.ImagePath) is { } img ? new[] { img } : none))));
+
+            const string Ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
+            const string Xhtml = "http://www.w3.org/1999/xhtml";
+            const string Image = "http://www.google.com/schemas/sitemap-image/1.1";
+            var sb = new StringBuilder();
+            using (var w = XmlWriter.Create(sb, new XmlWriterSettings { Indent = true, Encoding = Encoding.UTF8 }))
+            {
+                w.WriteStartDocument();
+                w.WriteStartElement("urlset", Ns);
+                w.WriteAttributeString("xmlns", "xhtml", null, Xhtml);
+                w.WriteAttributeString("xmlns", "image", null, Image);
+                foreach (var (rest, modified, images) in entries)
+                    foreach (var lang in SeoPages.All)
+                    {
+                        w.WriteStartElement("url");
+                        w.WriteElementString("loc", pages.Absolute(rest, lang));
+                        if (modified != null) w.WriteElementString("lastmod", modified.Value.ToString("yyyy-MM-dd"));
+                        foreach (var alt in SeoPages.All)
+                        {
+                            w.WriteStartElement("xhtml", "link", Xhtml);
+                            w.WriteAttributeString("rel", "alternate");
+                            w.WriteAttributeString("hreflang", SeoPages.Hreflang(alt));
+                            w.WriteAttributeString("href", pages.Absolute(rest, alt));
+                            w.WriteEndElement();
+                        }
+                        w.WriteStartElement("xhtml", "link", Xhtml);
+                        w.WriteAttributeString("rel", "alternate");
+                        w.WriteAttributeString("hreflang", "x-default");
+                        w.WriteAttributeString("href", pages.Absolute(rest, "fr"));
+                        w.WriteEndElement();
+                        // Images de la page (Google Images) : l'œuvre, ou la couverture et les œuvres d'une collection.
+                        foreach (var img in images)
+                        {
+                            w.WriteStartElement("image", "image", Image);
+                            w.WriteElementString("image", "loc", Image, img);
+                            w.WriteEndElement();
+                        }
+                        w.WriteEndElement();
+                    }
+                w.WriteEndElement();
+            }
+            // XmlWriter sur un StringBuilder annonce « utf-16 » : on corrige la déclaration.
+            return sb.ToString().Replace("encoding=\"utf-16\"", "encoding=\"utf-8\"");
         }
 
         /// <summary>wwwroot/index.html (le build React), relu seulement quand le fichier change (nouveau déploiement).</summary>

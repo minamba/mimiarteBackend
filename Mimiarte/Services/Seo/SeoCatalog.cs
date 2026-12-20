@@ -4,6 +4,7 @@ using Mimiarte.Api.Services.Translations;
 using Mimiarte.Api.ViewModels;
 using Mimiarte.Domain.Repositories;
 using Mimiarte.Domain.Reviews;
+using Mimiarte.Domain.Showcase;
 
 namespace Mimiarte.Api.Services.Seo
 {
@@ -19,10 +20,15 @@ namespace Mimiarte.Api.Services.Seo
         private readonly TranslationService _translations;
         private readonly IReviewRepository _reviews;
         private readonly IMemoryCache _cache;
+        private readonly IBestSellerRepository? _sales;
+        private readonly Mimiarte.Api.Services.Exhibitions.ExhibitionService? _exhibitions;
 
         public SeoCatalog(IArtworkViewModelBuilder artworks, ICollectionViewModelBuilder collections, TranslationService translations,
-            IReviewRepository reviews, IMemoryCache cache)
+            IReviewRepository reviews, IMemoryCache cache, IBestSellerRepository? sales = null,
+            Mimiarte.Api.Services.Exhibitions.ExhibitionService? exhibitions = null)
         {
+            _sales = sales;
+            _exhibitions = exhibitions;
             _artworks = artworks;
             _collections = collections;
             _translations = translations;
@@ -40,6 +46,29 @@ namespace Mimiarte.Api.Services.Seo
             await _translations.LocalizeAsync(artworks, lang, ct);
             await _translations.LocalizeAsync(collections, lang, ct);
             return new Snapshot(artworks, collections);
+        })!;
+
+        /// <summary>
+        /// Ce qui décide si une page mérite d'être indexée (gardé 5 minutes) : y a-t-il de VRAIES ventes (sinon /best-sellers
+        /// renvoie vers les coups de cœur : page à ne pas indexer) et quelles collections ont une exposition visible du public
+        /// (sinon /expositions/{slug} affiche « Exposition indisponible »). null = inconnu (tests) : on indexe comme avant.
+        /// </summary>
+        public record Signals(bool? HasSales, IReadOnlySet<string>? ExhibitionSlugs);
+
+        public Task<Signals> SignalsAsync(CancellationToken ct) => _cache.GetOrCreateAsync("seo:signals", async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = Lifetime;
+            bool? hasSales = null;
+            if (_sales != null)
+                hasSales = BestSellerRules.Rank(await _sales.GetSalesSinceAsync(DateTime.UtcNow.AddDays(-BestSellerRules.PeriodDays), ct)).Count > 0;
+            HashSet<string>? slugs = null;
+            if (_exhibitions != null)
+            {
+                slugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var c in (await GetAsync("fr", ct)).Collections)
+                    if ((await _exhibitions.ResolveForCollectionAsync(c.Slug!, ct)).Ok) slugs.Add(c.Slug!);
+            }
+            return new Signals(hasSales, slugs);
         })!;
 
         /// <summary>Avis publiés d'une œuvre (au plus 10, les plus récents) et leur résumé.</summary>

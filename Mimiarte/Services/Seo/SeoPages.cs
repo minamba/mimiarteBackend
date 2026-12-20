@@ -76,6 +76,7 @@ namespace Mimiarte.Api.Services.Seo
                 return Simple(200, false, T("Mimiarte"), DefaultDescription(lang));
 
             var catalog = await _catalog.GetAsync(lang, ct);
+            var signals = await _catalog.SignalsAsync(ct);
             var segments = path.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
             return segments switch
             {
@@ -84,15 +85,16 @@ namespace Mimiarte.Api.Services.Seo
                     T("Toutes les collections de la galerie Mimiarte : tirages d’art et tableaux encadrés, imprimés et encadrés à la commande en atelier européen.")),
                 ["expositions"] => CollectionsIndex(lang, catalog, "/expositions", T("Expositions"),
                     T("Visitez les expositions virtuelles de Mimiarte : chaque collection présentée dans une salle en 3D.")),
-                ["collections", var slug] => Collection(lang, catalog, slug, exhibition: false),
-                ["expositions", var slug] => Collection(lang, catalog, slug, exhibition: true),
+                ["collections", var slug] => Collection(lang, catalog, slug, exhibition: false, signals),
+                ["expositions", var slug] => Collection(lang, catalog, slug, exhibition: true, signals),
                 ["artworks", var slug] => await ArtworkAsync(lang, catalog, slug, ct),
                 ["new"] => Listing(lang, catalog, T("Nouveautés"),
                     T("Les dernières œuvres arrivées dans la galerie Mimiarte, en tirage d’art ou sur toile, encadrées à la commande."),
-                    catalog.Artworks.OrderByDescending(a => a.PublishedAt ?? DateTime.MinValue).Take(24)),
-                ["best-sellers"] => Listing(lang, catalog, T("Best-sellers"),
+                    NewArtworks(catalog)),
+                // Sans vraies ventes, le site renvoie /best-sellers vers /coups-de-coeur : page servie mais pas indexée.
+                ["best-sellers"] => NoIndexIf(signals.HasSales == false, Listing(lang, catalog, T("Best-sellers"),
                     T("Les œuvres préférées des clients de Mimiarte : tirages d’art et tableaux encadrés fabriqués à la demande."),
-                    catalog.Artworks.OrderByDescending(a => a.IsFeatured).ThenBy(a => a.SortOrder ?? int.MaxValue).Take(24)),
+                    catalog.Artworks.OrderByDescending(a => a.IsFeatured).ThenBy(a => a.SortOrder ?? int.MaxValue).Take(24))),
                 // Coups de cœur (page du site depuis le 19/12/2026) : les œuvres marquées « coup de cœur », les plus
                 // récentes d'abord ; sans sélection de l'équipe, les 8 plus récentes (même règle que le site).
                 ["coups-de-coeur"] => Listing(lang, catalog, T("Nos coups de cœur"),
@@ -150,12 +152,26 @@ namespace Mimiarte.Api.Services.Seo
                 new List<object> { Breadcrumb(lang, (Texts.T(lang, "Accueil"), "/"), (title, basePath)) });
         }
 
-        private Page Collection(string lang, SeoCatalog.Snapshot c, string slug, bool exhibition)
+        private static Page NoIndexIf(bool condition, Page page) => condition ? page with { Index = false } : page;
+
+        // Nouveautés : comme le site, uniquement les œuvres publiées ces 60 derniers jours (plus récentes d'abord).
+        public const int NewPeriodDays = 60;
+        private static IEnumerable<ArtworkViewModel> NewArtworks(SeoCatalog.Snapshot c) => c.Artworks
+            .Where(a => a.PublishedAt >= DateTime.UtcNow.AddDays(-NewPeriodDays))
+            .OrderByDescending(a => a.PublishedAt ?? DateTime.MinValue).Take(60);
+
+        /// <summary>Une collection sans œuvre publiée, ou une exposition indisponible, est servie mais pas indexée (page vide).</summary>
+        public static bool Indexable(SeoCatalog.Snapshot c, CollectionViewModel col, bool exhibition, SeoCatalog.Signals? signals)
+            => c.Artworks.Any(a => a.CollectionId == col.Id)
+                && (!exhibition || signals?.ExhibitionSlugs == null || signals.ExhibitionSlugs.Contains(col.Slug!));
+
+        private Page Collection(string lang, SeoCatalog.Snapshot c, string slug, bool exhibition, SeoCatalog.Signals? signals = null)
         {
             var col = c.Collections.FirstOrDefault(x => string.Equals(x.Slug, slug, StringComparison.OrdinalIgnoreCase));
             if (col == null) return Simple(404, false, Texts.T(lang, "Page introuvable"), DefaultDescription(lang));
             var name = col.Name ?? col.Slug!;
             var works = c.Artworks.Where(a => a.CollectionId == col.Id).ToList();
+            var indexable = Indexable(c, col, exhibition, signals);
             var title = exhibition ? Texts.T(lang, "Exposition {name}", ("name", name)) : Texts.T(lang, "Collection {name}", ("name", name));
             var description = Clip(!string.IsNullOrWhiteSpace(col.Description) ? col.Description!
                 : Texts.T(lang, "Collection {name} : tirages d’art et tableaux encadrés fabriqués à la demande.", ("name", name)));
@@ -177,7 +193,7 @@ namespace Mimiarte.Api.Services.Seo
             };
             var crumbs = Breadcrumb(lang, (Texts.T(lang, "Accueil"), "/"),
                 (exhibition ? Texts.T(lang, "Expositions") : Texts.T(lang, "Collections"), basePath), (name, $"{basePath}/{col.Slug}"));
-            return new Page(200, true, $"{title} · Mimiarte", description, _urls.Media(col.CoverImagePath), col.CoverAlt ?? name, "website", body,
+            return new Page(200, indexable, $"{title} · Mimiarte", description, _urls.Media(col.CoverImagePath), col.CoverAlt ?? name, "website", body,
                 new List<object> { list, crumbs });
         }
 
@@ -206,6 +222,13 @@ namespace Mimiarte.Api.Services.Seo
                 {
                     ["@type"] = "AggregateOffer", ["priceCurrency"] = "EUR", ["lowPrice"] = price,
                     ["availability"] = "https://schema.org/InStock", ["url"] = url,
+                    // Livraison offerte en France (seul tarif de livraison annoncé sur le site).
+                    ["shippingDetails"] = new Dictionary<string, object?>
+                    {
+                        ["@type"] = "OfferShippingDetails",
+                        ["shippingRate"] = new Dictionary<string, object?> { ["@type"] = "MonetaryAmount", ["value"] = "0", ["currency"] = "EUR" },
+                        ["shippingDestination"] = new Dictionary<string, object?> { ["@type"] = "DefinedRegion", ["addressCountry"] = "FR" },
+                    },
                 };
             // Avis : uniquement de vrais avis publiés (rien d'inventé).
             var reviews = await _catalog.ReviewsAsync(art.Id, ct);

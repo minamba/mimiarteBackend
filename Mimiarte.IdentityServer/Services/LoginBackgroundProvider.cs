@@ -33,6 +33,9 @@ namespace Mimiarte.IdentityServer.Services
             DefaultDesktop, DefaultMobile, false);
 
         private const string CacheKey = "login-background";
+        // Dernière image obtenue de l'Api : resservie si l'Api ne répond pas (redémarrage…), pour ne jamais remontrer
+        // l'ancienne image par défaut à la place de celle choisie dans l'admin (signalement de l'utilisateur, 20/12/2026).
+        private static LoginBackground? _lastKnown;
         private readonly IHttpClientFactory _http;
         private readonly IMemoryCache _cache;
         private readonly IConfiguration _config;
@@ -76,6 +79,7 @@ namespace Mimiarte.IdentityServer.Services
                             true);
                         break;
                     }
+                    _lastKnown = result;
                     _cache.Set(CacheKey, result, TimeSpan.FromMinutes(1));
                     return result;
                 }
@@ -84,6 +88,7 @@ namespace Mimiarte.IdentityServer.Services
                     _logger.LogWarning("Fond de connexion indisponible ({Message}) : image par défaut.", ex.Message);
                 }
             }
+            if (_lastKnown != null) result = _lastKnown;   // Api injoignable : la dernière image connue, pas l'image par défaut
             _cache.Set(CacheKey, result, TimeSpan.FromSeconds(15));   // nouvel essai rapidement
             return result;
         }

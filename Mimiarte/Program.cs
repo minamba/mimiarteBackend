@@ -193,6 +193,8 @@ builder.Services.AddScoped<ISiteModeRepository, SiteModeRepository>();
 // Expositions virtuelles (un seul moteur : scène + JSON + réglages admin).
 builder.Services.AddScoped<Mimiarte.Domain.Repositories.IExhibitionRepository, Mimiarte.Dal.Repositories.ExhibitionRepository>();
 builder.Services.AddScoped<Mimiarte.Api.Services.Exhibitions.ExhibitionService>();
+builder.Services.AddScoped<Mimiarte.Domain.Repositories.IAmbientSoundRepository, Mimiarte.Dal.Repositories.AmbientSoundRepository>();
+builder.Services.AddScoped<Mimiarte.Api.Services.Ambience.AmbientSoundService>();   // sons d'ambiance des expositions
 builder.Services.AddScoped<Mimiarte.Api.Pricing.PricingSettingsProvider>();
 builder.Services.AddScoped<Mimiarte.Api.Pricing.IOfferCalculator, Mimiarte.Api.Pricing.OfferCalculator>();
 builder.Services.AddScoped<IPricingService, PricingService>();
