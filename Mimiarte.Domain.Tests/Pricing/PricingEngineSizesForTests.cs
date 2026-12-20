@@ -70,14 +70,16 @@ namespace Mimiarte.Domain.Tests.Pricing
         public void Canvas_2_to_1_gets_only_2_to_1_formats()
         {
             // Toile 2:1 rognée au centre depuis 5504 × 3072 (16:9) → 5504 × 2752.
-            var costs = new[] { "100x50", "120x60", "60x30", "90x50", "80x60" }.Select(s => Cost("toile", s)).ToList();
+            // 20/12/2026 : codes de toile réels de Printumo (« 60x30 » et « 90x50 » n'existent pas chez lui : une toile sans
+            // taille réelle connue n'est plus vendue) ; mm = pouces × 25,4 (100x50 = 40 × 20″ = 1016 × 508 mm).
+            var costs = new[] { "100x50", "120x60", "50x25", "80x45", "80x60" }.Select(s => Cost("toile", s)).ToList();
             var sizes = PricingEngine.SizesFor("toile", costs, Ratio(5504, 2752), Tolerance, landscape: true, supportHasMats: false);
-            Assert.Equal(new[] { "60x30", "100x50", "120x60" }, sizes.Select(s => s.Code));
-            Assert.Equal((1000, 500), (sizes[1].WidthMm, sizes[1].HeightMm));
+            Assert.Equal(new[] { "50x25", "100x50", "120x60" }, sizes.Select(s => s.Code));
+            Assert.Equal((1016, 508), (sizes[1].WidthMm, sizes[1].HeightMm));
 
-            // Le 16:9 non rogné (1,79) n'a aucun format 2:1 (écart 11,6 %) : seul le 90 × 50 (1,8, écart 0,5 %) reste.
+            // Le 16:9 non rogné (1,79) n'a aucun format 2:1 (écart 11,6 %) : seul le 80 × 45 (32 × 18″, 1,78) reste.
             var uncropped = PricingEngine.SizesFor("toile", costs, Ratio(5504, 3072), Tolerance, landscape: true, supportHasMats: false);
-            Assert.Equal(new[] { "90x50" }, uncropped.Select(s => s.Code));
+            Assert.Equal(new[] { "80x45" }, uncropped.Select(s => s.Code));
         }
 
         [Fact]

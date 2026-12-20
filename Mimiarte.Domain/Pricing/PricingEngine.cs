@@ -144,24 +144,23 @@ namespace Mimiarte.Domain.Pricing
         internal static List<OfferSize> SizesFor(string support, IReadOnlyList<PrintCost> costs, double longOverShort,
             double tolerance, bool landscape, bool supportHasMats)
         {
+            // Proportions calculées sur la taille RÉELLEMENT fabriquée (toile : pouces × 25,4), jamais sur le libellé arrondi.
             var chosen = costs.Where(c => c.Support.Equals(support, StringComparison.OrdinalIgnoreCase))
                 .Select(c => c.Size).Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(code => (Code: code, Dims: ParseSize(code)))
-                .Where(s => s.Dims != null)
-                .Select(s => (s.Code, Long: s.Dims!.Value.Long, Short: s.Dims.Value.Short))
-                .Where(s => RatioGap(s.Long / s.Short, longOverShort) <= tolerance)
+                .Select(code => (Code: code, Mm: RealPrintSizes.Mm(support, code)))
+                .Where(s => s.Mm != null)
+                .Select(s => (s.Code, LongMm: s.Mm!.Value.LongMm, ShortMm: s.Mm.Value.ShortMm))
+                .Where(s => RatioGap(s.LongMm / (double)s.ShortMm, longOverShort) <= tolerance)
                 .ToList();
 
             return chosen
-                .OrderBy(s => s.Long * s.Short)
+                .OrderBy(s => s.LongMm * s.ShortMm)
                 .Select(s =>
                 {
-                    var r = s.Long / s.Short;
+                    var r = s.LongMm / (double)s.ShortMm;
                     var matAllowed = supportHasMats && (Math.Abs(r / ASeriesRatio - 1) < 0.015 || Math.Abs(r - 1) < 0.01
                         || s.Code.Equals("61x45.7", StringComparison.OrdinalIgnoreCase));
-                    var longMm = (int)Math.Round(s.Long * 10);
-                    var shortMm = (int)Math.Round(s.Short * 10);
-                    return new OfferSize(s.Code, landscape ? longMm : shortMm, landscape ? shortMm : longMm, Exact: true, matAllowed);
+                    return new OfferSize(s.Code, landscape ? s.LongMm : s.ShortMm, landscape ? s.ShortMm : s.LongMm, Exact: true, matAllowed);
                 })
                 .ToList();
         }
