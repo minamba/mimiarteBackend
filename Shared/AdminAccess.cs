@@ -42,6 +42,12 @@ namespace Mimiarte.Security
         public const string UtilisateursBannir = "utilisateurs.bannir";
         public const string UtilisateursSupprimer = "utilisateurs.supprimer";
 
+        /// <summary>
+        /// Admin · Fichiers signés (P, M, G) d'une œuvre : déposer les fichiers d'impression signés et remplacer l'image
+        /// du site par la version signée. Réservé au super-admin tant qu'il ne le coche pas pour un rôle (20/12/2026).
+        /// </summary>
+        public const string FichiersSignes = "fichiers-signes";
+
         public static readonly IReadOnlyList<AdminPermissionInfo> All = new[]
         {
             new AdminPermissionInfo(Collections, "Collections", "Catalogue", null, "Créer et modifier les collections."),
@@ -63,6 +69,18 @@ namespace Mimiarte.Security
             new AdminPermissionInfo(UtilisateursMotDePasse, "Modifier un mot de passe", "Équipe", Utilisateurs, "Définir un nouveau mot de passe pour un client."),
             new AdminPermissionInfo(UtilisateursBannir, "Bannir", "Équipe", Utilisateurs, "Bannir un client ou lever un bannissement."),
             new AdminPermissionInfo(UtilisateursSupprimer, "Supprimer un compte", "Équipe", Utilisateurs, "Supprimer définitivement un compte client."),
+            new AdminPermissionInfo(FichiersSignes, "Fichiers signés", "Catalogue", null, "Déposer les fichiers d’impression signés (P, M, G) d’une œuvre et remplacer son image par la version signée."),
+        };
+
+        /// <summary>
+        /// Règle de Min's : « Toute nouvelle fonctionnalité d'administration devient un droit, visible pour le super admin
+        /// et invisible pour les autres comptes. » Ces clés ne sont JAMAIS données par défaut à un administrateur
+        /// « jamais réglé » : seul le super-admin les a d'office, les autres les reçoivent quand il les coche.
+        /// Les prochaines fonctions s'ajoutent ici.
+        /// </summary>
+        public static readonly IReadOnlySet<string> SuperAdminOnlyByDefault = new HashSet<string>(StringComparer.Ordinal)
+        {
+            FichiersSignes,
         };
 
         private static readonly Dictionary<string, AdminPermissionInfo> ByKey =
@@ -71,6 +89,9 @@ namespace Mimiarte.Security
         public static bool IsKnown(string? key) => key != null && ByKey.ContainsKey(key);
 
         public static IReadOnlyList<string> AllKeys { get; } = All.Select(p => p.Key).ToArray();
+
+        /// <summary>Droits d'un administrateur jamais réglé (liste vide) : toutes les clés SAUF celles réservées au super-admin.</summary>
+        public static IReadOnlyList<string> DefaultAdminKeys { get; } = AllKeys.Where(k => !SuperAdminOnlyByDefault.Contains(k)).ToArray();
 
         /// <summary>
         /// Nettoie une liste de droits : clés inconnues retirées, doublons retirés, ordre du catalogue.
@@ -117,11 +138,12 @@ namespace Mimiarte.Security
         public static bool IsSystem(string? key) => key is Customer or Admin or SuperAdmin;
 
         /// <summary>Droits réels d'un rôle : fixés pour les rôles système, lus dans la liste pour les autres.</summary>
-        /// Administrateur : sa liste réglée par le super-admin, ou toutes les sections tant qu'elle n'a jamais été réglée (vide).
+        /// Administrateur : sa liste réglée par le super-admin, ou toutes les sections tant qu'elle n'a jamais été réglée (vide),
+        /// sauf les clés réservées au super-admin (AdminPermissions.SuperAdminOnlyByDefault).
         public static IReadOnlyList<string> EffectivePermissions(string? systemKey, string? csv) => systemKey switch
         {
             SuperAdmin => AdminPermissions.AllKeys,
-            Admin => string.IsNullOrWhiteSpace(csv) ? AdminPermissions.AllKeys : AdminPermissions.FromCsv(csv),
+            Admin => string.IsNullOrWhiteSpace(csv) ? AdminPermissions.DefaultAdminKeys : AdminPermissions.FromCsv(csv),
             Customer => Array.Empty<string>(),
             _ => AdminPermissions.FromCsv(csv),
         };
