@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Mimiarte.Api.Builders;
+using Mimiarte.Api.Builders.impl;
+using Mimiarte.Api.Services;
 using Mimiarte.Api.Controllers;
 using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Request;
@@ -376,6 +378,44 @@ namespace Mimiarte.Api.Tests.PrintFiles
             using var img = SKImage.FromBitmap(bmp);
             using var data = img.Encode(SKEncodedImageFormat.Png, 100);
             return data.ToArray();
+        }
+    }
+
+    /// <summary>Lot B : quand le HD non signé est remplacé ou retiré, ses fichiers signés sont supprimés avec lui.</summary>
+    public class HdRemplaceTests
+    {
+        private static (ArtworkViewModelBuilder Builder, Mock<ISignedPrintFileStore> Signed, Mock<IPrintFileStorage> Hd) Make()
+        {
+            var artworks = new Mock<IArtworkService>();
+            artworks.Setup(a => a.GetArtworkByIdAsync(9)).ReturnsAsync(new Artwork { Id = 9, PrintFilePath = "print/ancien.jpg" });
+            artworks.Setup(a => a.SetPrintFileAsync(9, It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<long?>()))
+                .ReturnsAsync(new Artwork { Id = 9 });
+            var mapper = new Mock<AutoMapper.IMapper>();
+            mapper.Setup(m => m.Map<ArtworkViewModel>(It.IsAny<object>())).Returns(new ArtworkViewModel { Id = 9 });
+            var hd = new Mock<IPrintFileStorage>();
+            hd.Setup(h => h.SaveAsync(It.IsAny<IFormFile>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new StoredPrintFile("print/nouveau.jpg", 4000, 3000, 1, "image/jpeg"));
+            var calc = new Mock<IOfferCalculator>();
+            var signed = new Mock<ISignedPrintFileStore>();
+            var builder = new ArtworkViewModelBuilder(mapper.Object, artworks.Object, new Mock<ICollectionService>().Object, new Mock<IFileStorageService>().Object,
+                hd.Object, new Mock<IPrintFileLinkService>().Object, calc.Object, NullLogger<ArtworkViewModelBuilder>.Instance, null, signed.Object);
+            return (builder, signed, hd);
+        }
+
+        [Fact]
+        public async Task HD_remplace_fichiers_signes_supprimes()
+        {
+            var (builder, signed, _) = Make();
+            await builder.UpdatePrintFileAsync(9, new Mock<IFormFile>().Object);
+            signed.Verify(s => s.DeleteAll(9), Times.Once);
+        }
+
+        [Fact]
+        public async Task HD_retire_fichiers_signes_supprimes()
+        {
+            var (builder, signed, _) = Make();
+            await builder.DeletePrintFileAsync(9);
+            signed.Verify(s => s.DeleteAll(9), Times.Once);
         }
     }
 
