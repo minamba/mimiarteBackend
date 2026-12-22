@@ -1,7 +1,7 @@
 using Mimiarte.Domain.Social;
 using Xunit;
 
-namespace Mimiarte.Social.Tests
+namespace Mimiarte.Api.Tests.Social
 {
     public class SocialRulesTests
     {
@@ -73,13 +73,13 @@ namespace Mimiarte.Social.Tests
         {
             var now = new DateTime(2026, 12, 22, 17, 0, 0);
             var p = new SocialPost { MediaUrls = { "https://x.com/a.jpg" }, ScheduledAtUtc = now.AddDays(1) };
-            Assert.False(SocialRules.Schedule(p, now).Ok);                 // brouillon : pas programmable
-            Assert.False(SocialRules.Approve(p, "mins", now).Ok);          // pas encore à valider
+            Assert.False(SocialRules.Schedule(p, now, true).Ok);                 // brouillon : pas programmable
+            Assert.False(SocialRules.Approve(p, "mins", now, NoHosts).Ok);          // pas encore à valider
             Assert.True(SocialRules.Submit(p).Ok);
-            Assert.True(SocialRules.Approve(p, "mins", now).Ok);
+            Assert.True(SocialRules.Approve(p, "mins", now, NoHosts).Ok);
             Assert.Equal(SocialPostStatus.Approved, p.Status);
             p.Caption = "changée";
-            Assert.Equal("VALIDATION_PERIMEE", SocialRules.Schedule(p, now).Code);
+            Assert.Equal("VALIDATION_PERIMEE", SocialRules.Schedule(p, now, true).Code);
             SocialRules.AfterContentEdit(p);
             Assert.Equal(SocialPostStatus.Draft, p.Status);
             Assert.Null(p.ApprovedHash);
@@ -90,8 +90,8 @@ namespace Mimiarte.Social.Tests
         {
             var now = new DateTime(2026, 12, 22, 17, 0, 0);
             var p = new SocialPost { MediaUrls = { "https://x.com/a.jpg" }, ScheduledAtUtc = now.AddMinutes(5), Status = SocialPostStatus.PendingApproval };
-            SocialRules.Approve(p, "mins", now);
-            Assert.True(SocialRules.Schedule(p, now).Ok);
+            SocialRules.Approve(p, "mins", now, NoHosts);
+            Assert.True(SocialRules.Schedule(p, now, true).Ok);
             Assert.False(SocialRules.MayPublish(p, now));                  // pas encore l'heure
             Assert.True(SocialRules.MayPublish(p, now.AddMinutes(5)));
             p.Hashtags = "#ajout";                                         // contenu changé en douce
@@ -103,7 +103,7 @@ namespace Mimiarte.Social.Tests
         {
             var now = new DateTime(2026, 12, 22, 17, 0, 0);
             var p = new SocialPost { MediaUrls = { "https://x.com/a.jpg" }, ScheduledAtUtc = now.AddMinutes(-1), Status = SocialPostStatus.PendingApproval };
-            SocialRules.Approve(p, "mins", now);
+            SocialRules.Approve(p, "mins", now, NoHosts);
             SocialRules.MarkFailed(p, "Meta 400 : Invalid image");
             Assert.True(SocialRules.Retry(p, now).Ok);
             Assert.True(p.ScheduledAtUtc > now);                           // heure passée décalée d'une minute

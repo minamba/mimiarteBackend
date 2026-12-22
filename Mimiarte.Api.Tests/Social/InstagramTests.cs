@@ -1,10 +1,11 @@
 using System.Net;
 using Microsoft.Extensions.Caching.Memory;
 using Mimiarte.Api.Services.Social;
+using Mimiarte.Domain.Repositories;
 using Mimiarte.Domain.Social;
 using Xunit;
 
-namespace Mimiarte.Social.Tests
+namespace Mimiarte.Api.Tests.Social
 {
     public class InstagramClientTests
     {

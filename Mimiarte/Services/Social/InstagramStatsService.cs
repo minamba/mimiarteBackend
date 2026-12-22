@@ -253,7 +253,7 @@ namespace Mimiarte.Api.Services.Social
         /// online_followers : data[0].values[0].value = { "0": n, …, "23": n } par heure. Les heures sont ramenées en
         /// heure de Paris avec le décalage réglé (OnlineFollowersUtcOffsetHours, à vérifier sur la page Meta).
         /// </summary>
-        internal static double[]? ReadOnlineFollowers(JsonObject json, int utcOffsetHours)
+        public static double[]? ReadOnlineFollowers(JsonObject json, int utcOffsetHours)
         {
             var values = (json["data"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault()?["values"] as JsonArray;
             var obj = values?.OfType<JsonObject>().Select(v => v["value"] as JsonObject).LastOrDefault(v => v is not null && v.Count > 0);

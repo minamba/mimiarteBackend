@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using Mimiarte.Api.Services.Social;
 
-namespace Mimiarte.Social.Tests
+namespace Mimiarte.Api.Tests.Social
 {
     /// <summary>API Meta simulée : on répond selon le chemin, et on garde chaque appel (méthode, chemin, arguments).</summary>
     public sealed class FakeGraph : IInstagramGraph
