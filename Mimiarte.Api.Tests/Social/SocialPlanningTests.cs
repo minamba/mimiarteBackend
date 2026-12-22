@@ -43,15 +43,15 @@ namespace Mimiarte.Api.Tests.Social
             var id = r.Value!.Id;
             Assert.Equal(SocialPostStatus.Draft, r.Value.Status);
             Assert.Equal("Slimane", r.Value.Owner); Assert.Equal("IG-07", r.Value.Reference);
-            Assert.True((await svc.SetStatusAsync(id, SocialPostStatus.PendingApproval, "slimane", false, null, null, default)).Ok);
+            Assert.True((await svc.SetStatusAsync(id, SocialPostStatus.PendingApproval, "slimane", false, null, null, null, default)).Ok);
             // Sans le droit reseaux-validation : refus, même si tout est prêt.
-            Assert.Equal("DROIT_MANQUANT", (await svc.SetStatusAsync(id, SocialPostStatus.Approved, "slimane", false, null, null, default)).Code);
+            Assert.Equal("DROIT_MANQUANT", (await svc.SetStatusAsync(id, SocialPostStatus.Approved, "slimane", false, null, null, null, default)).Code);
             // Avec le droit mais sans média : refus.
-            Assert.Equal("MEDIAS_INVALIDES", (await svc.SetStatusAsync(id, SocialPostStatus.Approved, "mins", true, null, null, default)).Code);
+            Assert.Equal("MEDIAS_INVALIDES", (await svc.SetStatusAsync(id, SocialPostStatus.Approved, "mins", true, null, null, await svc.ShownHashAsync(id), default)).Code);
             var upd = await svc.UpdateAsync(id, Idee(media: "https://mimiarte.com/media/r.mp4"), "slimane", default);
             Assert.True(upd.Ok, upd.Message);
             Assert.Equal(SocialPostStatus.PendingApproval, upd.Value!.Status);
-            var ok = await svc.SetStatusAsync(id, SocialPostStatus.Approved, "mins", true, null, null, default);
+            var ok = await svc.SetStatusAsync(id, SocialPostStatus.Approved, "mins", true, null, null, await svc.ShownHashAsync(id), default);
             Assert.True(ok.Ok, ok.Message);
             Assert.Equal("mins", ok.Value!.ApprovedBy);
         }
@@ -62,7 +62,7 @@ namespace Mimiarte.Api.Tests.Social
             var svc = Svc();
             var id = (await svc.CreateAsync(Idee(media: "https://mimiarte.com/media/r.mp4"), "slimane", default)).Value!.Id;
             await svc.SubmitAsync(id, "slimane", default);
-            await svc.ApproveAsync(id, "mins", default);
+            await svc.ApproveShownAsync(id, "mins");
             var moved = await svc.MoveAsync(id, Demain(20), "slimane", default);
             Assert.True(moved.Ok, moved.Message);
             Assert.Equal(SocialPostStatus.Approved, moved.Value!.Status);
@@ -83,10 +83,10 @@ namespace Mimiarte.Api.Tests.Social
             Assert.True(r.Ok, r.Message);
             var id = r.Value!.Id;
             await svc.SubmitAsync(id, "slimane", default);
-            Assert.True((await svc.ApproveAsync(id, "mins", default)).Ok);
+            Assert.True((await svc.ApproveShownAsync(id, "mins")).Ok);
             Assert.Equal("RESEAU_NON_CONNECTE", (await svc.ScheduleAsync(id, "slimane", default)).Code);
             // Publié à la main avec son lien : permis (contenu validé).
-            var pub = await svc.SetStatusAsync(id, SocialPostStatus.Published, "slimane", false, "https://youtube.com/shorts/abc", null, default);
+            var pub = await svc.SetStatusAsync(id, SocialPostStatus.Published, "slimane", false, "https://youtube.com/shorts/abc", null, null, default);
             Assert.True(pub.Ok, pub.Message);
             Assert.Equal("https://youtube.com/shorts/abc", pub.Value!.Permalink);
         }
@@ -106,9 +106,9 @@ namespace Mimiarte.Api.Tests.Social
         {
             var svc = Svc();
             var id = (await svc.CreateAsync(Idee(), "slimane", default)).Value!.Id;
-            Assert.Equal("ETAT_INVALIDE", (await svc.SetStatusAsync(id, SocialPostStatus.Published, "slimane", false, null, null, default)).Code);
-            Assert.Equal(SocialPostStatus.Cancelled, (await svc.SetStatusAsync(id, SocialPostStatus.Cancelled, "slimane", false, null, null, default)).Value!.Status);
-            Assert.Equal(SocialPostStatus.Draft, (await svc.SetStatusAsync(id, SocialPostStatus.Draft, "slimane", false, null, null, default)).Value!.Status);
+            Assert.Equal("ETAT_INVALIDE", (await svc.SetStatusAsync(id, SocialPostStatus.Published, "slimane", false, null, null, null, default)).Code);
+            Assert.Equal(SocialPostStatus.Cancelled, (await svc.SetStatusAsync(id, SocialPostStatus.Cancelled, "slimane", false, null, null, null, default)).Value!.Status);
+            Assert.Equal(SocialPostStatus.Draft, (await svc.SetStatusAsync(id, SocialPostStatus.Draft, "slimane", false, null, null, null, default)).Value!.Status);
             Assert.Equal("ETAT_INVALIDE", (await svc.CreateAsync(Idee(), "x", default, SocialPostStatus.Approved)).Code);
         }
 

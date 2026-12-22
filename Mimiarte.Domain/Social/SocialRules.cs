@@ -164,6 +164,21 @@ namespace Mimiarte.Domain.Social
         }
 
         /// <summary>Prévu → Prêt : validation de Min's (droit reseaux-validation), médias complets, empreinte figée.</summary>
+        /// <summary>
+        /// La validation porte sur le contenu que Min's a VU : l'empreinte affichée doit être celle du contenu relu
+        /// au moment de l'écriture. Absente = refus ; différente = ETAT_CHANGE (contenu modifié entre-temps).
+        /// </summary>
+        public static RuleResult CheckShownHash(SocialPost p, string? shownHash)
+        {
+            if (string.IsNullOrWhiteSpace(shownHash))
+                return RuleResult.Fail("EMPREINTE_MANQUANTE",
+                    "La version affichée manque à la validation : recharge la fiche puis valide de nouveau.");
+            if (!string.Equals(shownHash.Trim(), p.ContentHash(), StringComparison.OrdinalIgnoreCase))
+                return RuleResult.Fail("ETAT_CHANGE",
+                    "Le contenu a changé depuis son affichage : recharge la fiche et relis-le avant de valider.");
+            return RuleResult.Success;
+        }
+
         public static RuleResult Approve(SocialPost p, string by, DateTime nowUtc, IReadOnlyCollection<string> allowedHosts)
         {
             if (p.Status != SocialPostStatus.PendingApproval)

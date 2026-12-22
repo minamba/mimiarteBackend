@@ -16,7 +16,9 @@ namespace Mimiarte.Api.Controllers
         string? Label = null, string? Owner = null, string? Reference = null, string? Notes = null, string? Status = null);
 
     public sealed record SocialRejectBody(string? Reason);
-    public sealed record SocialStatusBody(string Status, string? Permalink, string? MediaId);
+    public sealed record SocialStatusBody(string Status, string? Permalink, string? MediaId, string? ContentHash = null);
+    /// <summary>Validation : empreinte du contenu affiché (champ contentHash de la fiche lue).</summary>
+    public sealed record SocialApproveBody(string? ContentHash);
     public sealed record SocialMoveBody(DateTime ScheduledAtParis);
     public sealed record SocialScheduleBody(DateTime? ScheduledAtParis);
     public sealed record SocialLinkBody(string? Permalink, string? MediaId);
@@ -149,7 +151,7 @@ namespace Mimiarte.Api.Controllers
         {
             var target = SocialPostStatus.Parse(body?.Status) ?? body?.Status ?? "";
             var canValidate = target == SocialPostStatus.Approved && await CanValidateAsync();
-            return ToResult(await _planning.SetStatusAsync(id, target, Who, canValidate, body?.Permalink, body?.MediaId, Ct));
+            return ToResult(await _planning.SetStatusAsync(id, target, Who, canValidate, body?.Permalink, body?.MediaId, body?.ContentHash, Ct));
         }
 
         [HttpPost("api/admin/social/posts/{id:int}/move")]
@@ -159,7 +161,8 @@ namespace Mimiarte.Api.Controllers
 
         [HttpPost("api/admin/social/posts/{id:int}/approve")]
         [RequirePermission(AdminPermissions.ReseauxValidation)]
-        public async Task<IActionResult> Approve(int id) => ToResult(await _planning.ApproveAsync(id, Who, Ct));
+        public async Task<IActionResult> Approve(int id, [FromBody] SocialApproveBody? body) =>
+            ToResult(await _planning.ApproveAsync(id, Who, body?.ContentHash, Ct));
 
         [HttpPost("api/admin/social/posts/{id:int}/reject")]
         [RequirePermission(AdminPermissions.ReseauxValidation)]
@@ -228,6 +231,8 @@ namespace Mimiarte.Api.Controllers
             p.ArtworkId, p.MediaUrls, p.Caption, p.Hashtags, p.Label, p.Owner, p.Reference, p.Notes,
             p.Status, statusLabel = SocialPostStatus.Label(p.Status), p.ApprovedBy, p.ApprovedAtUtc,
             approvalValid = p.ApprovedHash is not null && p.ApprovedHash == p.ContentHash(),
+            // Empreinte du contenu affiché : renvoyée telle quelle avec « Prêt » (refus ETAT_CHANGE si elle a changé).
+            contentHash = p.ContentHash(),
             p.Permalink, p.IgMediaId, p.LastError, p.Attempts, p.CreatedAtUtc, p.UpdatedAtUtc,
         };
 

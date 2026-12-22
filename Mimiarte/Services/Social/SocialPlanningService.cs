@@ -122,9 +122,17 @@ namespace Mimiarte.Api.Services.Social
         public Task<ServiceResult<SocialPost>> BackToIdeaAsync(int id, string by, CancellationToken ct) =>
             TransitionAsync(id, by, "Retour à « Idée »", (p, _) => SocialRules.BackToIdea(p), ct);
 
-        /// <summary>Prêt = validation de Min's (droit reseaux-validation, vérifié par le contrôleur).</summary>
-        public Task<ServiceResult<SocialPost>> ApproveAsync(int id, string by, CancellationToken ct) =>
-            TransitionAsync(id, by, "Prête : validée par " + by, (p, now) => SocialRules.Approve(p, by, now, _o.AllowedMediaHosts), ct);
+        /// <summary>
+        /// Prêt = validation de Min's (droit reseaux-validation, vérifié par le contrôleur). <paramref name="shownHash"/> =
+        /// empreinte du contenu AFFICHÉ quand Min's a cliqué (champ contentHash de la fiche) : absente = refus, différente
+        /// de l'empreinte relue = ETAT_CHANGE (le contenu a changé entre l'affichage et le clic : rien n'est validé).
+        /// </summary>
+        public Task<ServiceResult<SocialPost>> ApproveAsync(int id, string by, string? shownHash, CancellationToken ct) =>
+            TransitionAsync(id, by, "Prête : validée par " + by, (p, now) =>
+            {
+                var shown = SocialRules.CheckShownHash(p, shownHash);
+                return shown.Ok ? SocialRules.Approve(p, by, now, _o.AllowedMediaHosts) : shown;
+            }, ct);
 
         public Task<ServiceResult<SocialPost>> RejectAsync(int id, string by, string reason, CancellationToken ct) =>
             TransitionAsync(id, by, "Refusée : " + reason, (p, _) => SocialRules.Reject(p, reason), ct);
@@ -153,13 +161,13 @@ namespace Mimiarte.Api.Services.Social
         /// Boutons d'état de la fiche (Idée / Prévu / Prêt / Publié / Annulé) : chaque bouton passe par SA règle.
         /// </summary>
         public Task<ServiceResult<SocialPost>> SetStatusAsync(int id, string target, string by, bool canValidate,
-            string? permalink, string? mediaId, CancellationToken ct) => target switch
+            string? permalink, string? mediaId, string? shownHash, CancellationToken ct) => target switch
         {
             SocialPostStatus.Draft => BackToIdeaAsync(id, by, ct),
             SocialPostStatus.PendingApproval => SubmitAsync(id, by, ct),
             SocialPostStatus.Approved when !canValidate => Task.FromResult(ServiceResult<SocialPost>.Fail("DROIT_MANQUANT",
                 "Seul Min's (droit « Valider les publications ») peut passer une publication à « Prêt »." )),
-            SocialPostStatus.Approved => ApproveAsync(id, by, ct),
+            SocialPostStatus.Approved => ApproveAsync(id, by, shownHash, ct),
             SocialPostStatus.Published => MarkPublishedAsync(id, by, permalink, mediaId, ct),
             SocialPostStatus.Cancelled => CancelAsync(id, by, ct),
             _ => Task.FromResult(ServiceResult<SocialPost>.Fail("ETAT_INVALIDE",

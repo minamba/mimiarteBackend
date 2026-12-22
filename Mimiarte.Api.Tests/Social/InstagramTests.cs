@@ -154,7 +154,7 @@ namespace Mimiarte.Api.Tests.Social
             Assert.True(created.Ok, created.Message);
             var id = created.Value!.Id;
             Assert.True((await svc.SubmitAsync(id, "souleymane", default)).Ok);
-            Assert.True((await svc.ApproveAsync(id, "mins", default)).Ok);
+            Assert.True((await svc.ApproveShownAsync(id, "mins")).Ok);
             Assert.True((await svc.ScheduleAsync(id, "souleymane", default)).Ok);
             return id;
         }
@@ -428,7 +428,7 @@ namespace Mimiarte.Api.Tests.Social
             var p = (await _store.GetAsync(id, default))!;
             p.Caption = "Légende B"; _store.ForceWrite(p);                  // état Programmé, empreinte périmée
             var svc = new SocialPlanningService(_store, Opt.Of(), _clock.Fn);
-            var r = await svc.SetStatusAsync(id, SocialPostStatus.Published, "slimane", false, "https://www.instagram.com/p/x/", null, default);
+            var r = await svc.SetStatusAsync(id, SocialPostStatus.Published, "slimane", false, "https://www.instagram.com/p/x/", null, null, default);
             Assert.Equal("VALIDATION_PERIMEE", r.Code);
         }
 
