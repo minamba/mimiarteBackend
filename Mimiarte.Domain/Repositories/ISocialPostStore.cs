@@ -22,8 +22,13 @@ namespace Mimiarte.Domain.Repositories
         Task<SocialPost?> GetAsync(int id, CancellationToken ct);
         Task<IReadOnlyList<SocialPost>> ListAsync(DateTime? fromUtc, DateTime? toUtc, CancellationToken ct);
         Task<SocialPost> AddAsync(SocialPost post, CancellationToken ct);
-        Task UpdateAsync(SocialPost post, CancellationToken ct);
-        Task DeleteAsync(int id, CancellationToken ct);
+        /// <summary>
+        /// Écrit le post SEULEMENT s'il est encore dans l'état <paramref name="expectedStatus"/> lu avant la modification
+        /// (UPDATE … WHERE id = … AND status = attendu). Faux = rien écrit, l'état a changé entre-temps (« ETAT_CHANGE »).
+        /// </summary>
+        Task<bool> UpdateAsync(SocialPost post, string expectedStatus, CancellationToken ct);
+        /// <summary>Supprime SEULEMENT si le post est encore dans l'état attendu. Faux = rien supprimé.</summary>
+        Task<bool> DeleteAsync(int id, string expectedStatus, CancellationToken ct);
         /// <summary>
         /// Passe le post de <paramref name="expected"/> à <paramref name="next"/> SEULEMENT s'il y est encore
         /// (UPDATE … WHERE status = expected) : un seul travailleur gagne, l'opération est idempotente.

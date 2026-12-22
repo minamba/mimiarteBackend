@@ -26,8 +26,12 @@ namespace Mimiarte.Api.Services.Social
                 .PostConfigure(o => o.Key ??= string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SOCIAL_SERVICE_KEY"))
                     ? null : Environment.GetEnvironmentVariable("SOCIAL_SERVICE_KEY")!.Trim());
             services.AddMemoryCache();
-            services.AddHttpClient<IInstagramGraph, InstagramGraphClient>(c => c.Timeout = TimeSpan.FromSeconds(30));
-            services.AddHttpClient(ThumbnailClient, c => c.Timeout = TimeSpan.FromSeconds(20));
+            // Jeton dans l'en-tête Authorization : valeur masquée si les en-têtes sont journalisés (niveau Trace, .NET 8).
+            services.AddHttpClient<IInstagramGraph, InstagramGraphClient>(c => c.Timeout = TimeSpan.FromSeconds(30))
+                .RedactLoggedHeaders(new[] { "Authorization" });
+            // Miniatures : CDN de Meta seulement, sans redirection (défense en profondeur, remarque d'Omar).
+            services.AddHttpClient(ThumbnailClient, c => c.Timeout = TimeSpan.FromSeconds(20))
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
             services.AddScoped<InstagramStatsService>(sp =>
             {
                 var http = sp.GetRequiredService<IHttpClientFactory>();
@@ -49,10 +53,20 @@ namespace Mimiarte.Api.Services.Social
             return services;
         }
 
+        /// <summary>Domaines des CDN de Meta d'où viennent les miniatures (sous-domaines compris).</summary>
+        public static readonly string[] ThumbnailHosts = { "cdninstagram.com", "fbcdn.net" };
+
+        /// <summary>HTTPS ET hôte = un CDN de Meta (ou un de ses sous-domaines) ; « fbcdn.net.exemple.com » est refusé.</summary>
+        public static bool IsAllowedThumbnailUrl(string? url) =>
+            Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
+            && ThumbnailHosts.Any(h => u.IdnHost.Equals(h, StringComparison.OrdinalIgnoreCase)
+                || u.IdnHost.EndsWith("." + h, StringComparison.OrdinalIgnoreCase));
+
         /// <summary>Miniature d'une story (CDN Meta, HTTPS) : image seulement, 2 Mo au plus ; null en cas d'échec.</summary>
         internal static async Task<(byte[] Bytes, string Type)?> DownloadThumbnailAsync(HttpClient http, string url, CancellationToken ct)
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return null;
+            if (!IsAllowedThumbnailUrl(url)) return null;
+            var u = new Uri(url);
             try
             {
                 using var res = await http.GetAsync(u, HttpCompletionOption.ResponseHeadersRead, ct);

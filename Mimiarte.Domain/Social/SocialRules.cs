@@ -221,6 +221,9 @@ namespace Mimiarte.Domain.Social
         {
             if (p.Status is not (SocialPostStatus.Approved or SocialPostStatus.Scheduled or SocialPostStatus.Failed))
                 return RuleResult.Fail("ETAT_INVALIDE", "Seule une publication validée par Min's (« Prêt ») peut passer à « Publié ».");
+            // Même garde que Retry : le contenu marqué publié doit être celui que Min's a validé.
+            if (p.ApprovedAtUtc is null || p.ApprovedHash is null || p.ApprovedHash != p.ContentHash())
+                return RuleResult.Fail("VALIDATION_PERIMEE", "Le contenu n'est plus celui validé par Min's : repasse par la validation.");
             if (!string.IsNullOrWhiteSpace(permalink)
                 && (!Uri.TryCreate(permalink.Trim(), UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps))
                 return RuleResult.Fail("LIEN_INVALIDE", "Le lien de la publication doit être une adresse HTTPS.");

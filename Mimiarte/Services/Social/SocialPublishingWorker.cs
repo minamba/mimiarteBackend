@@ -32,24 +32,51 @@ namespace Mimiarte.Api.Services.Social
                 ct.ThrowIfCancellationRequested();
                 var post = await _store.GetAsync(id, ct);
                 if (post is null) continue;
+                if (post.Status != SocialPostStatus.Scheduled) continue;      // déjà sorti de la file depuis la liste
                 if (post.Network != SocialNetworks.Instagram)
                 {
                     SocialRules.MarkFailed(post, "Publication automatique impossible : réseau non connecté (" + post.Network + ").");
-                    await _store.UpdateAsync(post, ct);
-                    await Log(id, SocialPostStatus.Scheduled, post.Status, post.LastError!, ct);
+                    if (await _store.UpdateAsync(post, SocialPostStatus.Scheduled, ct))
+                        await Log(id, SocialPostStatus.Scheduled, post.Status, post.LastError!, ct);
                     continue;
                 }
                 if (!SocialRules.MayPublish(post, _now()))
                 {
                     // Programmé mais plus validé (ne devrait pas arriver : les règles le renvoient en Brouillon).
                     SocialRules.MarkFailed(post, "Publication refusée : pas de validation de Min's sur ce contenu.");
-                    await _store.UpdateAsync(post, ct);
-                    await Log(id, SocialPostStatus.Scheduled, post.Status, post.LastError!, ct);
+                    if (await _store.UpdateAsync(post, SocialPostStatus.Scheduled, ct))
+                        await Log(id, SocialPostStatus.Scheduled, post.Status, post.LastError!, ct);
                     continue;
                 }
                 // Prise exclusive : un seul passage gagne (idempotence).
                 if (!await _store.TryMoveAsync(id, SocialPostStatus.Scheduled, SocialPostStatus.Publishing, _now(), ct)) continue;
-                post = (await _store.GetAsync(id, ct))!;
+
+                // Relecture APRÈS la prise : on n'envoie que ce que Min's a validé, tel qu'il est en base maintenant.
+                post = await _store.GetAsync(id, ct);
+                if (post is null) continue;
+                if (post.Status != SocialPostStatus.Publishing)
+                {
+                    // Quelqu'un a écrit entre la prise et la relecture : le post ne nous appartient plus, rien n'est envoyé.
+                    await Log(id, SocialPostStatus.Publishing, post.Status,
+                        "Publication abandonnée sans appel à Meta : l'état a changé pendant la prise (" + SocialPostStatus.Label(post.Status) + ").", ct);
+                    continue;
+                }
+                if (post.ApprovedAtUtc is null || post.ApprovedHash is null || post.ApprovedHash != post.ContentHash())
+                {
+                    SocialRules.MarkFailed(post, "Publication abandonnée sans appel à Meta : le contenu n'est plus celui validé par Min's.");
+                    post.UpdatedAtUtc = _now();
+                    if (await _store.UpdateAsync(post, SocialPostStatus.Publishing, ct))
+                        await Log(id, SocialPostStatus.Publishing, post.Status, post.LastError!, ct);
+                    continue;
+                }
+                if (post.ScheduledAtUtc > _now())
+                {
+                    // Seule l'heure a changé (validation gardée) et elle est maintenant future : retour dans la file.
+                    if (await _store.TryMoveAsync(id, SocialPostStatus.Publishing, SocialPostStatus.Scheduled, _now(), ct))
+                        await Log(id, SocialPostStatus.Publishing, SocialPostStatus.Scheduled,
+                            "Heure déplacée pendant la prise : publication remise à " + post.ScheduledAtUtc.ToString("u"), ct);
+                    continue;
+                }
                 await Log(id, SocialPostStatus.Scheduled, SocialPostStatus.Publishing, "Publication lancée", ct);
 
                 var outcome = await _publisher.PublishAsync(post, msg => Log(id, null, null, msg, ct), ct);
@@ -71,7 +98,14 @@ namespace Mimiarte.Api.Services.Social
                 }
                 else SocialRules.MarkFailed(post, outcome.Error ?? "échec sans message");
                 post.UpdatedAtUtc = _now();
-                await _store.UpdateAsync(post, ct);
+                if (!await _store.UpdateAsync(post, SocialPostStatus.Publishing, ct))
+                {
+                    // Ne devrait pas arriver (personne n'écrit un post « En cours ») : on garde la trace exacte.
+                    await Log(id, SocialPostStatus.Publishing, null, "Résultat non enregistré : l'état a changé pendant l'envoi ("
+                        + (outcome.Ok ? "Meta a répondu " + (outcome.MediaId ?? "essai") : outcome.Error) + ").", ct);
+                    if (post.Status == SocialPostStatus.Published) done--;
+                    continue;
+                }
                 await Log(id, SocialPostStatus.Publishing, post.Status,
                     post.Status == SocialPostStatus.Published ? "Publié : " + (post.Permalink ?? post.IgMediaId)
                     : post.LastError ?? "", ct);
@@ -88,8 +122,8 @@ namespace Mimiarte.Api.Services.Social
                 SocialRules.MarkFailed(post, "Publication interrompue (redémarrage ?) : vérifier sur Instagram avant de relancer"
                     + (post.ContainerId is null ? "." : $" (conteneur {post.ContainerId})."));
                 post.UpdatedAtUtc = _now();
-                await _store.UpdateAsync(post, ct);
-                await Log(id, SocialPostStatus.Publishing, post.Status, post.LastError!, ct);
+                if (await _store.UpdateAsync(post, SocialPostStatus.Publishing, ct))
+                    await Log(id, SocialPostStatus.Publishing, post.Status, post.LastError!, ct);
             }
         }
 

@@ -28,14 +28,15 @@ namespace Mimiarte.Api.Tests.Social
     /// <summary>Gestionnaire HTTP simulé pour tester le vrai client (URL, formulaire, erreurs).</summary>
     public sealed class FakeHandler : HttpMessageHandler
     {
-        public List<(HttpMethod Method, string Url, string? Body)> Requests { get; } = new();
+        public List<(HttpMethod Method, string Url, string? Body, string? Authorization)> Requests { get; } = new();
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
         public string Body { get; set; } = "{}";
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Requests.Add((request.Method, request.RequestUri!.ToString(),
-                request.Content is null ? null : await request.Content.ReadAsStringAsync(ct)));
+                request.Content is null ? null : await request.Content.ReadAsStringAsync(ct),
+                request.Headers.Authorization?.ToString()));
             return new HttpResponseMessage(Status) { Content = new StringContent(Body) };
         }
     }

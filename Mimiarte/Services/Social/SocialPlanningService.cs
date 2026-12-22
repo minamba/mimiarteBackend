@@ -85,7 +85,8 @@ namespace Mimiarte.Api.Services.Social
             if (!dup.Ok) return ServiceResult<SocialPost>.From(dup);
             SocialRules.AfterContentEdit(post);
             post.UpdatedAtUtc = _now();
-            await _store.UpdateAsync(post, ct);
+            // Écriture conditionnelle à l'état lu : si la tâche de fond a pris le post (« En cours »), rien n'est écrit.
+            if (!await _store.UpdateAsync(post, before, ct)) return Changed();
             await Log(id, by, before, post.Status,
                 before != post.Status ? "Modification : la validation de Min's tombe (contenu changé)" : "Modification", ct);
             return ServiceResult<SocialPost>.Success(post);
@@ -109,7 +110,8 @@ namespace Mimiarte.Api.Services.Social
             if (post is null) return ServiceResult<bool>.Fail("PUBLICATION_ABSENTE", "Publication introuvable.");
             if (!SocialRules.CanDelete(post.Status))
                 return ServiceResult<bool>.Fail("ETAT_INVALIDE", "Déprogramme d'abord la publication (ou elle est déjà publiée).");
-            await _store.DeleteAsync(id, ct);
+            if (!await _store.DeleteAsync(id, post.Status, ct))
+                return ServiceResult<bool>.Fail("ETAT_CHANGE", ChangedMessage);
             await Log(id, by, post.Status, null, "Suppression", ct);
             return ServiceResult<bool>.Success(true);
         }
@@ -247,13 +249,14 @@ namespace Mimiarte.Api.Services.Social
             var r = rule(post, now);
             if (!r.Ok) return ServiceResult<SocialPost>.From(r);
             post.UpdatedAtUtc = now;
-            // Écriture conditionnelle : si l'état a changé entre-temps (tâche de fond, autre admin), on refuse.
-            if (!await _store.TryMoveAsync(id, before, before, now, ct))
-                return ServiceResult<SocialPost>.Fail("ETAT_CHANGE", "La publication a changé entre-temps : recharge la page.");
-            await _store.UpdateAsync(post, ct);
+            // Contrôle ET écriture en une seule instruction (WHERE status = état lu) : pas de fenêtre entre les deux.
+            if (!await _store.UpdateAsync(post, before, ct)) return Changed();
             await Log(id, by, before, post.Status, detail, ct);
             return ServiceResult<SocialPost>.Success(post);
         }
+
+        private const string ChangedMessage = "La publication a changé entre-temps : recharge la page.";
+        private static ServiceResult<SocialPost> Changed() => ServiceResult<SocialPost>.Fail("ETAT_CHANGE", ChangedMessage);
 
         private static void Apply(SocialPost p, SocialPostInput i)
         {

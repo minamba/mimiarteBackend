@@ -10,27 +10,45 @@ namespace Mimiarte.Api.Tests.Social
     public class InstagramClientTests
     {
         [Fact]
-        public async Task Get_ajoute_jeton_et_appsecret_proof_et_version()
+        public async Task Get_jeton_en_entete_Bearer_jamais_dans_l_url_appsecret_proof_et_version()
         {
             var h = new FakeHandler { Body = "{\"id\":\"1784\"}" };
             var c = new InstagramGraphClient(new HttpClient(h), Opt.Of(o => o.AppSecret = "SECRET"));
-            await c.GetAsync("1784", new Dictionary<string, string> { ["fields"] = "username" }, default);
-            var url = h.Requests.Single().Url;
-            Assert.StartsWith("https://graph.facebook.com/v27.0/1784?", url);
-            Assert.Contains("access_token=JETON-TEST", url);
-            Assert.Contains("appsecret_proof=" + InstagramGraphClient.AppSecretProof("JETON-TEST", "SECRET"), url);
+            await c.GetAsync("1784", new Dictionary<string, string> { ["fields"] = "username", ["access_token"] = "INTRUS" }, default);
+            var r = h.Requests.Single();
+            Assert.StartsWith("https://graph.facebook.com/v27.0/1784?", r.Url);
+            Assert.Equal("Bearer JETON-TEST", r.Authorization);
+            Assert.DoesNotContain("access_token", r.Url);                   // B006 : ni le jeton ni un access_token passé par erreur
+            Assert.DoesNotContain("JETON", r.Url);
+            Assert.DoesNotContain("INTRUS", r.Url);
+            Assert.Contains("appsecret_proof=" + InstagramGraphClient.AppSecretProof("JETON-TEST", "SECRET"), r.Url);
         }
 
         [Fact]
-        public async Task Post_envoie_un_formulaire_pas_le_jeton_dans_l_url()
+        public async Task Post_envoie_un_formulaire_jeton_en_entete_ni_url_ni_corps()
         {
             var h = new FakeHandler { Body = "{\"id\":\"c1\"}" };
             var c = new InstagramGraphClient(new HttpClient(h), Opt.Of());
             await c.PostAsync("1784/media", new Dictionary<string, string> { ["image_url"] = "https://x.com/a.jpg" }, default);
             var r = h.Requests.Single();
+            Assert.Equal("Bearer JETON-TEST", r.Authorization);
             Assert.DoesNotContain("JETON", r.Url);
-            Assert.Contains("access_token=JETON-TEST", r.Body);
+            Assert.DoesNotContain("JETON", r.Body);
+            Assert.DoesNotContain("access_token", r.Body);
+            Assert.Contains("image_url=", r.Body);
         }
+
+        [Theory]
+        [InlineData("https://scontent-cdg4-1.cdninstagram.com/v/t51/a.jpg", true)]
+        [InlineData("https://scontent.xx.fbcdn.net/v/a.jpg", true)]
+        [InlineData("https://fbcdn.net/a.jpg", true)]
+        [InlineData("http://scontent.cdninstagram.com/a.jpg", false)]       // HTTP refusé
+        [InlineData("https://fbcdn.net.exemple.com/a.jpg", false)]         // faux suffixe
+        [InlineData("https://evilfbcdn.net/a.jpg", false)]                 // pas un sous-domaine
+        [InlineData("https://metadata.internal/latest/meta-data", false)]
+        [InlineData("https://mimiarte.com/a.jpg", false)]
+        public void Miniatures_seulement_depuis_les_CDN_de_Meta(string url, bool ok) =>
+            Assert.Equal(ok, SocialServiceCollectionExtensions.IsAllowedThumbnailUrl(url));
 
         [Fact]
         public async Task Erreur_Meta_garde_le_message_exact_et_le_code()
@@ -290,6 +308,128 @@ namespace Mimiarte.Api.Tests.Social
             var g = HappyGraph();
             await Run(g).RunOnceAsync(default);
             Assert.Empty(g.Calls);
+        }
+
+        // ---------------------------------------------------------------- B005 (Omar) : concurrence
+
+        private SocialPostInput Edit(string caption) => new(SocialPostKind.Post,
+            SocialRules.UtcToParis(_clock.Now.AddMinutes(10)), 7, new[] { "https://mimiarte.com/a.jpg" }, caption, "#art");
+
+        [Fact]
+        public async Task B005_legende_lue_en_programme_ecrite_apres_la_prise_refusee_ETAT_CHANGE()
+        {
+            var id = await ScheduledPost(SocialPostKind.Post, "https://mimiarte.com/a.jpg");
+            var svc = new SocialPlanningService(_store, Opt.Of(), _clock.Fn);
+            // L'admin lit le post « Programmé » ; la tâche le prend juste avant que l'admin écrive la légende B.
+            _store.BeforeNextUpdate = async () =>
+                Assert.True(await _store.TryMoveAsync(id, SocialPostStatus.Scheduled, SocialPostStatus.Publishing, _clock.Now, default));
+            var r = await svc.UpdateAsync(id, Edit("Légende B jamais validée"), "slimane", default);
+            Assert.Equal("ETAT_CHANGE", r.Code);                             // WHERE status = Programmé : 0 ligne écrite
+            var p = (await _store.GetAsync(id, default))!;
+            Assert.Equal("Alluvions", p.Caption);                           // la légende B n'a jamais été écrite
+            Assert.Equal(SocialPostStatus.Publishing, p.Status);
+            Assert.Equal(p.ApprovedHash, p.ContentHash());                  // la tâche publiera le contenu validé, rien d'autre
+        }
+
+        [Fact]
+        public async Task B005_modification_refusee_pendant_la_publication_Meta_ne_recoit_que_le_contenu_valide()
+        {
+            var id = await ScheduledPost(SocialPostKind.Post, "https://mimiarte.com/a.jpg");
+            _clock.Now = _clock.Now.AddMinutes(10);
+            var svc = new SocialPlanningService(_store, Opt.Of(), _clock.Fn);
+            ServiceResult<SocialPost>? admin = null;
+            // Juste après la prise exclusive : l'admin tente d'enregistrer une nouvelle légende.
+            _store.AfterNextTake = async _ => admin = await svc.UpdateAsync(id, Edit("Légende B jamais validée"), "slimane", default);
+            var g = HappyGraph();
+            Assert.Equal(1, await Run(g).RunOnceAsync(default));
+            Assert.NotNull(admin);
+            Assert.False(admin!.Ok);                                         // « En cours » ne se modifie pas
+            var create = g.Calls.Single(c => c.Path == "1784/media");
+            Assert.Equal("Alluvions\n\n#art", create.Args["caption"]);       // Meta n'a reçu que le contenu validé
+            Assert.DoesNotContain(g.Calls, c => c.Args.Values.Any(v => v.Contains("Légende B")));
+        }
+
+        [Fact]
+        public async Task B005_legende_modifiee_pendant_la_publication_le_faux_Meta_ne_recoit_rien()
+        {
+            var id = await ScheduledPost(SocialPostKind.Post, "https://mimiarte.com/a.jpg");
+            _clock.Now = _clock.Now.AddMinutes(10);
+            // Écriture concurrente déjà passée (même sans condition) : légende B, état laissé « En cours ».
+            _store.AfterNextTake = async pid =>
+            {
+                var p = (await _store.GetAsync(pid, default))!;
+                p.Caption = "Légende B jamais validée";
+                _store.ForceWrite(p);
+            };
+            var g = HappyGraph();
+            Assert.Equal(0, await Run(g).RunOnceAsync(default));
+            Assert.Empty(g.Calls);
+            var after = (await _store.GetAsync(id, default))!;
+            Assert.Equal(SocialPostStatus.Failed, after.Status);
+            Assert.Equal("Publication abandonnée sans appel à Meta : le contenu n'est plus celui validé par Min's.", after.LastError);
+        }
+
+        [Fact]
+        public async Task B005_post_repasse_en_idee_apres_la_prise_abandon_sans_Meta_ni_Publie()
+        {
+            var id = await ScheduledPost(SocialPostKind.Post, "https://mimiarte.com/a.jpg");
+            _clock.Now = _clock.Now.AddMinutes(10);
+            _store.AfterNextTake = async pid =>
+            {
+                var p = (await _store.GetAsync(pid, default))!;
+                p.Caption = "Légende B"; p.Status = SocialPostStatus.Draft; p.ApprovedHash = null; p.ApprovedAtUtc = null;
+                _store.ForceWrite(p);                                       // l'ancien UpdateAsync sans condition
+            };
+            var g = HappyGraph();
+            await Run(g).RunOnceAsync(default);
+            Assert.Empty(g.Calls);
+            var after = (await _store.GetAsync(id, default))!;
+            Assert.Equal(SocialPostStatus.Draft, after.Status);             // jamais « Publié » écrit par-dessus
+            Assert.Contains(await _store.ListEventsAsync(id, default), e => e.Detail.StartsWith("Publication abandonnée sans appel à Meta"));
+        }
+
+        [Fact]
+        public async Task B005_heure_repoussee_pendant_la_prise_retour_en_file_sans_Meta()
+        {
+            var id = await ScheduledPost(SocialPostKind.Post, "https://mimiarte.com/a.jpg");
+            _clock.Now = _clock.Now.AddMinutes(10);
+            var later = _clock.Now.AddHours(2);
+            _store.AfterNextTake = async pid =>
+            {
+                var p = (await _store.GetAsync(pid, default))!;
+                p.ScheduledAtUtc = later;                                   // seule l'heure change : validation gardée
+                _store.ForceWrite(p);
+            };
+            var g = HappyGraph();
+            Assert.Equal(0, await Run(g).RunOnceAsync(default));
+            Assert.Empty(g.Calls);
+            var after = (await _store.GetAsync(id, default))!;
+            Assert.Equal(SocialPostStatus.Scheduled, after.Status);
+            Assert.Equal(later, after.ScheduledAtUtc);
+        }
+
+        [Fact]
+        public async Task B005_transition_refusee_si_l_etat_change_entre_controle_et_ecriture()
+        {
+            var id = await ScheduledPost(SocialPostKind.Post, "https://mimiarte.com/a.jpg");
+            var svc = new SocialPlanningService(_store, Opt.Of(), _clock.Fn);
+            // La tâche prend le post entre la lecture (Programmé) et l'écriture de « Déprogrammer ».
+            _store.BeforeNextUpdate = async () =>
+                Assert.True(await _store.TryMoveAsync(id, SocialPostStatus.Scheduled, SocialPostStatus.Publishing, _clock.Now, default));
+            var r = await svc.UnscheduleAsync(id, "slimane", default);
+            Assert.Equal("ETAT_CHANGE", r.Code);
+            Assert.Equal(SocialPostStatus.Publishing, (await _store.GetAsync(id, default))!.Status);
+        }
+
+        [Fact]
+        public async Task B005_publie_a_la_main_refuse_si_le_contenu_n_est_plus_celui_valide()
+        {
+            var id = await ScheduledPost(SocialPostKind.Post, "https://mimiarte.com/a.jpg");
+            var p = (await _store.GetAsync(id, default))!;
+            p.Caption = "Légende B"; _store.ForceWrite(p);                  // état Programmé, empreinte périmée
+            var svc = new SocialPlanningService(_store, Opt.Of(), _clock.Fn);
+            var r = await svc.SetStatusAsync(id, SocialPostStatus.Published, "slimane", false, "https://www.instagram.com/p/x/", null, default);
+            Assert.Equal("VALIDATION_PERIMEE", r.Code);
         }
 
         [Fact]

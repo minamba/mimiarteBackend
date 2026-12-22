@@ -30,18 +30,47 @@ namespace Mimiarte.Api.Tests.Social
             return Task.FromResult(post);
         }
 
-        public Task UpdateAsync(SocialPost post, CancellationToken ct) { _posts[post.Id] = Clone(post); return Task.CompletedTask; }
-        public Task DeleteAsync(int id, CancellationToken ct) { _posts.TryRemove(id, out _); return Task.CompletedTask; }
+        /// <summary>Tests de concurrence : appelé une fois juste avant la prochaine écriture conditionnelle.</summary>
+        public Func<Task>? BeforeNextUpdate { get; set; }
+        /// <summary>Tests de concurrence : appelé une fois juste après la prise exclusive (Programmé → En cours).</summary>
+        public Func<int, Task>? AfterNextTake { get; set; }
 
-        public Task<bool> TryMoveAsync(int id, string expected, string next, DateTime nowUtc, CancellationToken ct)
+        /// <summary>Écriture brute, sans condition (simule une écriture concurrente déjà passée).</summary>
+        public void ForceWrite(SocialPost post) { lock (_lock) _posts[post.Id] = Clone(post); }
+
+        public async Task<bool> UpdateAsync(SocialPost post, string expectedStatus, CancellationToken ct)
+        {
+            var hook = BeforeNextUpdate; BeforeNextUpdate = null;
+            if (hook is not null) await hook();
+            lock (_lock)
+            {
+                if (!_posts.TryGetValue(post.Id, out var cur) || cur.Status != expectedStatus) return false;
+                var c = Clone(post); c.CreatedAtUtc = cur.CreatedAtUtc;
+                _posts[post.Id] = c;
+                return true;
+            }
+        }
+
+        public Task<bool> DeleteAsync(int id, string expectedStatus, CancellationToken ct)
         {
             lock (_lock)
             {
-                if (!_posts.TryGetValue(id, out var p) || p.Status != expected) return Task.FromResult(false);
+                if (!_posts.TryGetValue(id, out var cur) || cur.Status != expectedStatus) return Task.FromResult(false);
+                return Task.FromResult(_posts.TryRemove(id, out _));
+            }
+        }
+
+        public async Task<bool> TryMoveAsync(int id, string expected, string next, DateTime nowUtc, CancellationToken ct)
+        {
+            lock (_lock)
+            {
+                if (!_posts.TryGetValue(id, out var p) || p.Status != expected) return false;
                 p.Status = next; p.UpdatedAtUtc = nowUtc;
                 if (next == SocialPostStatus.Publishing) p.PublishingStartedAtUtc = nowUtc;
-                return Task.FromResult(true);
             }
+            var hook = next == SocialPostStatus.Publishing ? AfterNextTake : null;
+            if (hook is not null) { AfterNextTake = null; await hook(id); }
+            return true;
         }
 
         public Task<IReadOnlyList<int>> ListDueAsync(DateTime nowUtc, CancellationToken ct) =>

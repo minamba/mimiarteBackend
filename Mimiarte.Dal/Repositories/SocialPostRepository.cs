@@ -37,15 +37,31 @@ namespace Mimiarte.Dal.Repositories
             return post;
         }
 
-        public async Task UpdateAsync(SocialPost post, CancellationToken ct)
+        /// <summary>
+        /// Une seule instruction UPDATE … WHERE id = … AND status = attendu : rien n'est écrit si l'état a changé
+        /// depuis la lecture (tâche de fond, autre admin). La date de création n'est jamais réécrite.
+        /// </summary>
+        public async Task<bool> UpdateAsync(SocialPost post, string expectedStatus, CancellationToken ct)
         {
-            var row = await _db.SocialPosts.FirstOrDefaultAsync(p => p.Id == post.Id, ct)
-                ?? throw new InvalidOperationException($"Publication {post.Id} introuvable.");
-            Copy(post, row);
-            await _db.SaveChangesAsync(ct);
+            var r = new SocialPostRow();
+            Copy(post, r);
+            var n = await _db.SocialPosts.Where(p => p.Id == post.Id && p.Status == expectedStatus).ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Network, r.Network).SetProperty(p => p.Kind, r.Kind).SetProperty(p => p.Title, r.Title)
+                .SetProperty(p => p.ScheduledAtUtc, r.ScheduledAtUtc).SetProperty(p => p.ArtworkId, r.ArtworkId)
+                .SetProperty(p => p.MediaUrlsJson, r.MediaUrlsJson).SetProperty(p => p.Caption, r.Caption)
+                .SetProperty(p => p.Hashtags, r.Hashtags).SetProperty(p => p.Label, r.Label).SetProperty(p => p.Owner, r.Owner)
+                .SetProperty(p => p.Reference, r.Reference).SetProperty(p => p.Notes, r.Notes).SetProperty(p => p.Status, r.Status)
+                .SetProperty(p => p.ApprovedBy, r.ApprovedBy).SetProperty(p => p.ApprovedAtUtc, r.ApprovedAtUtc)
+                .SetProperty(p => p.ApprovedHash, r.ApprovedHash).SetProperty(p => p.ContainerId, r.ContainerId)
+                .SetProperty(p => p.IgMediaId, r.IgMediaId).SetProperty(p => p.Permalink, r.Permalink)
+                .SetProperty(p => p.LastError, r.LastError).SetProperty(p => p.PreviousError, r.PreviousError)
+                .SetProperty(p => p.Attempts, r.Attempts).SetProperty(p => p.UpdatedAtUtc, r.UpdatedAtUtc)
+                .SetProperty(p => p.PublishingStartedAtUtc, r.PublishingStartedAtUtc), ct);
+            return n == 1;
         }
 
-        public Task DeleteAsync(int id, CancellationToken ct) => _db.SocialPosts.Where(p => p.Id == id).ExecuteDeleteAsync(ct);
+        public async Task<bool> DeleteAsync(int id, string expectedStatus, CancellationToken ct) =>
+            await _db.SocialPosts.Where(p => p.Id == id && p.Status == expectedStatus).ExecuteDeleteAsync(ct) == 1;
 
         public async Task<bool> TryMoveAsync(int id, string expected, string next, DateTime nowUtc, CancellationToken ct)
         {

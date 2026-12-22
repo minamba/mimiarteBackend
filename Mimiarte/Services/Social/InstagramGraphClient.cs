@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -30,8 +31,9 @@ namespace Mimiarte.Api.Services.Social
     }
 
     /// <summary>
-    /// Client Instagram Graph (graph.facebook.com, jeton utilisateur système). Ajoute access_token et
-    /// appsecret_proof (HMAC-SHA256 du jeton par le secret de l'app) à chaque appel.
+    /// Client Instagram Graph (graph.facebook.com, jeton utilisateur système). Jeton dans l'en-tête
+    /// <c>Authorization: Bearer</c> (jamais dans l'URL), appsecret_proof (HMAC-SHA256 du jeton par le secret de l'app)
+    /// en paramètre de chaque appel.
     /// </summary>
     public sealed class InstagramGraphClient : IInstagramGraph
     {
@@ -64,11 +66,14 @@ namespace Mimiarte.Api.Services.Social
         private async Task<JsonObject> SendAsync(HttpMethod method, string path, IDictionary<string, string> args, CancellationToken ct)
         {
             if (!IsConfigured) throw new InvalidOperationException("Connexion Instagram non configurée.");
-            var all = new Dictionary<string, string>(args) { ["access_token"] = _token! };
+            // Jamais de jeton dans l'URL ni dans le corps (B006) : les journaux d'IHttpClientFactory écrivent l'URI.
+            // On retire aussi un access_token qu'un appelant passerait par erreur.
+            var all = new Dictionary<string, string>(args.Where(kv => kv.Key != "access_token"));
             if (!string.IsNullOrWhiteSpace(_o.AppSecret)) all["appsecret_proof"] = AppSecretProof(_token!, _o.AppSecret!);
 
             var url = $"{_o.GraphBaseUrl.TrimEnd('/')}/{_o.GraphVersion}/{path.TrimStart('/')}";
-            using var req = new HttpRequestMessage(method, method == HttpMethod.Get ? url + "?" + Encode(all) : url);
+            using var req = new HttpRequestMessage(method, method == HttpMethod.Get && all.Count > 0 ? url + "?" + Encode(all) : url);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
             if (method != HttpMethod.Get) req.Content = new FormUrlEncodedContent(all);
 
             using var res = await _http.SendAsync(req, ct);
