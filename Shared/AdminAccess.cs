@@ -48,6 +48,11 @@ namespace Mimiarte.Security
         /// </summary>
         public const string FichiersSignes = "fichiers-signes";
 
+        /// <summary>Admin · Réseaux : statistiques des réseaux sociaux et planning des publications (22/12/2026).</summary>
+        public const string Reseaux = "reseaux";
+        /// <summary>Geste rattaché à « reseaux » : passer une publication à « Prêt » (validée par Min's) ou la refuser.</summary>
+        public const string ReseauxValidation = "reseaux-validation";
+
         public static readonly IReadOnlyList<AdminPermissionInfo> All = new[]
         {
             new AdminPermissionInfo(Collections, "Collections", "Catalogue", null, "Créer et modifier les collections."),
@@ -70,6 +75,8 @@ namespace Mimiarte.Security
             new AdminPermissionInfo(UtilisateursBannir, "Bannir", "Équipe", Utilisateurs, "Bannir un client ou lever un bannissement."),
             new AdminPermissionInfo(UtilisateursSupprimer, "Supprimer un compte", "Équipe", Utilisateurs, "Supprimer définitivement un compte client."),
             new AdminPermissionInfo(FichiersSignes, "Fichiers signés", "Catalogue", null, "Déposer les fichiers d’impression signés (P, M, G) d’une œuvre et remplacer son image par la version signée."),
+            new AdminPermissionInfo(Reseaux, "Réseaux", "Communication", null, "Voir les statistiques des réseaux sociaux, préparer et programmer les publications du planning."),
+            new AdminPermissionInfo(ReseauxValidation, "Valider les publications", "Communication", Reseaux, "Passer une publication à « Prêt » (validée par Min’s) ou la refuser ; sans ce droit, rien n’est publié."),
         };
 
         /// <summary>
@@ -81,6 +88,8 @@ namespace Mimiarte.Security
         public static readonly IReadOnlySet<string> SuperAdminOnlyByDefault = new HashSet<string>(StringComparer.Ordinal)
         {
             FichiersSignes,
+            Reseaux,
+            ReseauxValidation,
         };
 
         private static readonly Dictionary<string, AdminPermissionInfo> ByKey =

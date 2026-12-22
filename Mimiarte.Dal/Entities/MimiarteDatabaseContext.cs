@@ -382,6 +382,7 @@ namespace Mimiarte.Dal.Entities
             OnReviewsCreating(modelBuilder);  // Avis clients (MimiarteDatabaseContext.Reviews.cs)
             OnTranslationsCreating(modelBuilder);   // Traductions des contenus (MimiarteDatabaseContext.Translations.cs)
             OnExhibitionsCreating(modelBuilder);    // Expositions virtuelles (MimiarteDatabaseContext.Exhibitions.cs)
+            OnSocialCreating(modelBuilder);         // Réseaux sociaux (MimiarteDatabaseContext.Social.cs)
             OnAmbienceCreating(modelBuilder);       // Sons d'ambiance (MimiarteDatabaseContext.Ambience.cs)
         }
 
