@@ -384,6 +384,7 @@ namespace Mimiarte.Dal.Entities
             OnExhibitionsCreating(modelBuilder);    // Expositions virtuelles (MimiarteDatabaseContext.Exhibitions.cs)
             OnSocialCreating(modelBuilder);         // Réseaux sociaux (MimiarteDatabaseContext.Social.cs)
             OnAmbienceCreating(modelBuilder);       // Sons d'ambiance (MimiarteDatabaseContext.Ambience.cs)
+            OnShippingCreating(modelBuilder);       // Livraison par pays (MimiarteDatabaseContext.Shipping.cs)
         }
 
         // Commandes : tables orders, order_items, order_events, order_webhook_events.

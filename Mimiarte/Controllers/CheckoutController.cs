@@ -34,11 +34,18 @@ namespace Mimiarte.Api.Controllers
         }
 
         [HttpGet("shipping")]
-        [SwaggerResponse(200, "Zones de livraison : pays, frais, délais, mention douane (page « Livraison internationale »)")]
-        public IActionResult Shipping()
+        [SwaggerResponse(200, "Grille de livraison rangée par pays (prix client par palier, délais, mention douane) et zones")]
+        public async Task<IActionResult> Shipping()
         {
-            Response.Headers.CacheControl = "public, max-age=300";
-            return Ok(new { zones = _checkout.ShippingZonesView(), dutiesText = Mimiarte.Domain.Orders.ShippingRules.DutiesText });
+            // Pas de cache : un tarif changé dans l'admin « Livraison » se voit aussitôt.
+            Response.Headers.CacheControl = "no-cache";
+            return Ok(new
+            {
+                countries = await _checkout.ShippingGridAsync(),
+                zones = _checkout.ShippingZonesView(),
+                dutiesText = Mimiarte.Domain.Orders.ShippingRules.DutiesText,
+                monacoCanvas = Mimiarte.Domain.Orders.ShippingRateQuote.MonacoCanvasRefusal,
+            });
         }
 
         [HttpPost]

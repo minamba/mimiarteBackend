@@ -37,12 +37,15 @@ namespace Mimiarte.Api.Services.Orders
         private readonly ILogger<CheckoutService> _logger;
 
         private readonly Mimiarte.Api.Services.Translations.TranslationService? _translations;
+        private readonly IShippingRateRepository? _shippingRates;
 
         public CheckoutService(IOrderPricer pricer, IOrderRepository orders, ICustomerRepository customers, ISiteModeRepository siteModes,
             IPaymentGateway payments, IPaymentGate gate, OrderWorkflow workflow, SiteUrls urls, IOptionsSnapshot<OrderOptions> options,
             IWebHostEnvironment env, ILogger<CheckoutService> logger,
-            Mimiarte.Api.Services.Translations.TranslationService? translations = null)
+            Mimiarte.Api.Services.Translations.TranslationService? translations = null,
+            IShippingRateRepository? shippingRates = null)
         {
+            _shippingRates = shippingRates;   // tarifs par pays (admin « Livraison ») ; absent ou vide = zones de la configuration
             _translations = translations;   // titres traduits pour la page de paiement (facultatif pour les tests)
             _pricer = pricer;
             _orders = orders;
@@ -94,6 +97,74 @@ namespace Mimiarte.Api.Services.Orders
             => lines.Select(l => new CheckoutLine(l.ArtworkId, l.Slug?.Trim(), l.Support?.Trim() ?? "", l.Size?.Trim() ?? "", l.Frame?.Trim() ?? "",
                 string.IsNullOrWhiteSpace(l.Mat) ? null : l.Mat.Trim(), l.Quantity)).ToList();
 
+        /// <summary>Frais de livraison calculés côté serveur (seule source pour le panier, la commande et Stripe).</summary>
+        public record ShippingCalc(bool Available, long FeeCents, bool Duties, string? Error, object? ZoneView);
+
+        private async Task<IReadOnlyList<ShippingRate>> RatesAsync()
+            => _shippingRates == null ? Array.Empty<ShippingRate>() : await _shippingRates.GetAllAsync();
+
+        /// <summary>
+        /// Tarifs par pays et palier de l'admin « Livraison » s'il y en a ; sinon zones de la configuration (Orders:ShippingZones).
+        /// Toile vers Monaco : refusée dans les deux cas (Printumo n'y livre pas la toile).
+        /// </summary>
+        public async Task<ShippingCalc> ShippingForAsync(string? country, IReadOnlyList<OrderItem> items)
+        {
+            var cc = string.IsNullOrWhiteSpace(country) ? "FR" : country.Trim().ToUpperInvariant();
+            var rates = await RatesAsync();
+            if (rates.Count > 0)
+            {
+                var q = ShippingRateQuote.Quote(rates, cc, items.Select(i => new ShippingLine(i.Support, i.Size, i.Frame, i.Quantity)).ToList());
+                object? view = q.Available ? new { code = cc, label = AddressRules.CountryName(cc), countries = new[] { cc }, free = q.FeeCents == 0, minDays = q.MinDays, maxDays = q.MaxDays, dutiesNotice = q.DutiesNotice } : null;
+                return new ShippingCalc(q.Available, q.FeeCents, q.DutiesNotice, q.Error, view);
+            }
+            if (cc == "MC" && items.Any(i => string.Equals(i.Support, "toile", StringComparison.OrdinalIgnoreCase)))
+                return new ShippingCalc(false, 0, false, ShippingRateQuote.MonacoCanvasRefusal, null);
+            var ship = ShippingRules.Quote(_options.Value.Zones(), cc, items.Sum(i => i.Quantity));
+            return ship == null
+                ? new ShippingCalc(false, 0, false, $"Nous ne livrons pas encore en {AddressRules.CountryName(cc)} ({cc}).", null)
+                : new ShippingCalc(true, ship.FeeCents, ship.Zone.DutiesNotice, null, ZoneView(ship.Zone));
+        }
+
+        /// <summary>
+        /// Grille publique « Livraison » rangée par pays (France en tête) : prix CLIENT par palier, délai, mention douane.
+        /// Même source que le panier : tarifs de l'admin, sinon zones de la configuration.
+        /// </summary>
+        public async Task<object> ShippingGridAsync()
+        {
+            var rates = (await RatesAsync()).Where(r => r.Enabled).ToList();
+            if (rates.Count > 0)
+            {
+                return rates.GroupBy(r => r.Country)
+                    .OrderBy(g => g.Key == "FR" ? 0 : 1).ThenBy(g => AddressRules.CountryName(g.Key))
+                    .Select(g => new
+                    {
+                        country = g.Key,
+                        free = g.All(r => r.PriceCents == 0 && r.AdditionalPriceCents == 0),
+                        minDays = g.Min(r => r.MinDays),
+                        maxDays = g.Max(r => r.MaxDays),
+                        dutiesNotice = g.Any(r => r.DutiesNotice),
+                        canvas = g.Any(r => ShippingTiers.IsCanvas(r.Tier)),
+                        tiers = g.OrderBy(r => ShippingTiers.All.ToList().IndexOf(r.Tier)).Select(r => new
+                        {
+                            tier = r.Tier, label = ShippingTiers.Label(r.Tier), price = r.PriceCents / 100m, additional = r.AdditionalPriceCents / 100m,
+                        }),
+                    }).ToList();
+            }
+            return _options.Value.Zones().SelectMany(z => z.Countries.Select(c => (z, c)))
+                .GroupBy(x => x.c).Select(g => g.First())
+                .OrderBy(x => x.c == "FR" ? 0 : 1).ThenBy(x => AddressRules.CountryName(x.c))
+                .Select(x => new
+                {
+                    country = x.c,
+                    free = x.z.FirstItemCents == 0 && x.z.AdditionalItemCents == 0,
+                    minDays = x.z.MinDays,
+                    maxDays = x.z.MaxDays,
+                    dutiesNotice = x.z.DutiesNotice,
+                    canvas = x.c != "MC",
+                    tiers = new[] { new { tier = "tous", label = "Tous formats", price = x.z.FirstItemCents / 100m, additional = x.z.AdditionalItemCents / 100m } },
+                }).ToList();
+        }
+
         // ------------------------------------------------------------------ panier
 
         /// <summary>Panier recalculé : prix réels, lignes indisponibles, total, mention TVA, possibilité de payer.</summary>
@@ -109,8 +180,8 @@ namespace Mimiarte.Api.Services.Orders
             // Livraison : calculée pour le pays choisi (sinon France, toujours offerte) ; pays non livré = null.
             var items = priced.Where(p => p.Item != null).Sum(p => p.Item!.Quantity);
             var country = string.IsNullOrWhiteSpace(request.Country) ? "FR" : request.Country.Trim().ToUpperInvariant();
-            var ship = ShippingRules.Quote(_options.Value.Zones(), country, items);
-            var shippingCents = ship?.FeeCents ?? 0;
+            var calc = await ShippingForAsync(country, priced.Where(p => p.Item != null).Select(p => p.Item!).ToList());
+            var shippingCents = calc.FeeCents;
 
             return new
             {
@@ -134,11 +205,12 @@ namespace Mimiarte.Api.Services.Orders
                 shipping = shippingCents / 100m,
                 total = (subtotal + shippingCents) / 100m,
                 currency = "EUR",
-                freeShipping = ship?.Free ?? false,
+                freeShipping = calc.Available && calc.FeeCents == 0,
                 shippingCountry = country,
-                shippingAvailable = ship != null,
-                shippingZone = ship == null ? null : ZoneView(ship.Zone),
-                dutiesNotice = ship?.Zone.DutiesNotice == true ? ShippingRules.DutiesText : null,
+                shippingAvailable = calc.Available,
+                shippingError = calc.Error,
+                shippingZone = calc.ZoneView,
+                dutiesNotice = calc.Available && calc.Duties ? ShippingRules.DutiesText : null,
                 shippingZones = ShippingZonesView(),
                 vatFranchise,
                 vatNotice = vatFranchise ? OrderEmails.VatNotice : "Prix TTC",
@@ -218,9 +290,9 @@ namespace Mimiarte.Api.Services.Orders
             var items = priced.Select(p => p.Item!).ToList();
             var subtotal = items.Sum(i => i.LineTotalCents);
             // Frais de livraison de la zone du pays (France : offerte, son coût est compris dans le prix des œuvres).
-            var shippingQuote = ShippingRules.Quote(_options.Value.Zones(), shipping.Country, items.Sum(i => i.Quantity));
-            if (shippingQuote == null)   // garde : ResolveAddressesAsync a déjà refusé un pays hors zones
-                return OperationResult<CheckoutResult>.Invalid($"Nous ne livrons pas encore en {AddressRules.CountryName(shipping.Country)} ({shipping.Country}).");
+            var shippingQuote = await ShippingForAsync(shipping.Country, items);
+            if (!shippingQuote.Available)   // pays non livré, toile vers Monaco, format sans tarif
+                return OperationResult<CheckoutResult>.Invalid(shippingQuote.Error ?? $"Nous ne livrons pas encore en {AddressRules.CountryName(shipping.Country)} ({shipping.Country}).");
             var order = new Order
             {
                 CustomerId = customer?.Id,

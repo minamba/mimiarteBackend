@@ -204,6 +204,12 @@ builder.Services.AddScoped<Mimiarte.Api.Pricing.IOfferCalculator, Mimiarte.Api.P
 builder.Services.AddScoped<IPricingService, PricingService>();
 builder.Services.AddScoped<IPricingViewModelBuilder, PricingViewModelBuilder>();
 // Mise à jour hebdomadaire des coûts fournisseur (+ au démarrage si la grille est vide).
+// Admin · Livraison : tarifs par pays et palier, chargement Printumo (bouton + lundi 06:00), alertes Telegram « Alerts ».
+builder.Services.Configure<Mimiarte.Api.Services.Orders.ShippingRateOptions>(builder.Configuration.GetSection(Mimiarte.Api.Services.Orders.ShippingRateOptions.Section));
+builder.Services.AddScoped<Mimiarte.Domain.Repositories.IShippingRateRepository, Mimiarte.Dal.Repositories.ShippingRateRepository>();
+builder.Services.AddHttpClient<Mimiarte.Api.Services.Orders.IPrintumoShippingSource, Mimiarte.Api.Services.Orders.PrintumoShippingSource>();
+builder.Services.AddScoped<Mimiarte.Api.Services.Orders.ShippingRateService>();
+builder.Services.AddHostedService<Mimiarte.Api.Services.Orders.ShippingRateScheduler>();
 builder.Services.AddSingleton<PriceImportScheduler>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PriceImportScheduler>());
 builder.Services.AddScoped<IEmailService, EmailService>();
