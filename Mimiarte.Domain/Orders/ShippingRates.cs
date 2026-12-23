@@ -360,7 +360,7 @@ namespace Mimiarte.Domain.Orders
     /// <summary>Frais d'une commande à partir des tarifs par pays et palier (pur).</summary>
     public static class ShippingRateQuote
     {
-        public const string MonacoCanvasRefusal = "Printumo ne livre pas les toiles à Monaco : choisissez un tirage sur papier ou une autre adresse de livraison.";
+        public const string MonacoCanvasRefusal = "Nous ne livrons pas les toiles à Monaco : choisissez un tirage sur papier ou une autre adresse de livraison.";
 
         /// <summary>
         /// Frais = prix « 1er exemplaire » du palier le plus cher du panier + prix « exemplaire en plus » de chaque autre
