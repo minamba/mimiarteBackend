@@ -383,6 +383,7 @@ namespace Mimiarte.Dal.Entities
             OnTranslationsCreating(modelBuilder);   // Traductions des contenus (MimiarteDatabaseContext.Translations.cs)
             OnExhibitionsCreating(modelBuilder);    // Expositions virtuelles (MimiarteDatabaseContext.Exhibitions.cs)
             OnSocialCreating(modelBuilder);         // Réseaux sociaux (MimiarteDatabaseContext.Social.cs)
+            OnPromotionsCreating(modelBuilder);     // Promotions (MimiarteDatabaseContext.Promotions.cs)
             OnAmbienceCreating(modelBuilder);       // Sons d'ambiance (MimiarteDatabaseContext.Ambience.cs)
             OnShippingCreating(modelBuilder);       // Livraison par pays (MimiarteDatabaseContext.Shipping.cs)
         }

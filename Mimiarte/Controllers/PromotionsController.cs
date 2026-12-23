@@ -1,0 +1,348 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Mimiarte.Api.Pricing;
+using Mimiarte.Api.Security;
+using Mimiarte.Api.Services;
+using Mimiarte.Api.Services.Promotions;
+using Mimiarte.Api.Utils;
+using Mimiarte.Domain.Promotions;
+using Mimiarte.Domain.Services;
+using Mimiarte.Security;
+
+namespace Mimiarte.Api.Controllers
+{
+    /// <summary>Offre saisie dans l'admin (dates en UTC, le front convertit l'heure de Paris).</summary>
+    public sealed record PromoOfferBody(string? Name, string? Mention, string? Kind, decimal Value, string? Target,
+        List<string>? TargetKeys, DateTime? StartsAtUtc, DateTime? EndsAtUtc, bool Enabled, bool ShowCountdown);
+
+    public sealed record PromoVisibilityBody(bool Visible);
+
+    /// <summary>Champs texte d'un visuel (multipart) ; les fichiers sont à part.</summary>
+    public sealed class PromoVisualForm
+    {
+        public string? Title { get; set; }
+        public string? MediaKind { get; set; }
+        public IFormFile? Desktop { get; set; }
+        public IFormFile? Mobile { get; set; }
+        public IFormFile? Poster { get; set; }
+        public IFormFile? MobilePoster { get; set; }
+        public int? Width { get; set; }
+        public int? Height { get; set; }
+        public int? MobileWidth { get; set; }
+        public int? MobileHeight { get; set; }
+        /// <summary>JSON { "fr": { "alt": "…", "link": "/collections/…" }, "en": {…}, "de": {…} }.</summary>
+        public string? TextsJson { get; set; }
+        public DateTime? StartsAtUtc { get; set; }
+        public DateTime? EndsAtUtc { get; set; }
+        public bool RemoveMobile { get; set; }
+    }
+
+    /// <summary>
+    /// Promotions : visuel à la place du héros de l'accueil et offres (remises). Lecture publique de ce qui est en vigueur ;
+    /// admin réservé au droit « promotions » (super-admin d'office). Prix TOUJOURS calculés ici (OrderPricer pour le panier).
+    /// </summary>
+    [ApiController]
+    public class PromotionsController : Controller
+    {
+        private static readonly string[] Languages = { "fr", "en", "de", "es", "it", "ar", "zh" };
+
+        private readonly IPromotionStore _store;
+        private readonly IPromotionPricingLoader _pricing;
+        private readonly IArtworkService _artworks;
+        private readonly IOfferCalculator _offers;
+        private readonly IFileStorageService _files;
+        private readonly ILogger<PromotionsController> _logger;
+
+        public PromotionsController(IPromotionStore store, IPromotionPricingLoader pricing, IArtworkService artworks,
+            IOfferCalculator offers, IFileStorageService files, ILogger<PromotionsController> logger)
+        { _store = store; _pricing = pricing; _artworks = artworks; _offers = offers; _files = files; _logger = logger; }
+
+        private string Who => User.Identity?.Name ?? User.FindFirst("email")?.Value ?? "admin";
+        private CancellationToken Ct => HttpContext.RequestAborted;
+
+        // ================================================================== public
+
+        /// <summary>Accueil : visuel affiché (ou null = héros normal) et offre à compte à rebours éventuelle.</summary>
+        [HttpGet("api/promotions/home")]
+        public async Task<IActionResult> Home([FromQuery] string? lang)
+        {
+            var now = DateTime.UtcNow;
+            var visuals = await _store.ListVisualsAsync(Ct);
+            var shownId = PromotionRules.ShownVisual(visuals.Select(v => v.ToRule()), now);
+            var visual = visuals.FirstOrDefault(v => v.Id == shownId);
+            var offers = (await _store.ListOffersAsync(Ct)).Where(o => PromotionRules.IsActive(o, now)).ToList();
+            var countdown = offers.Where(o => o.ShowCountdown && o.EndsAtUtc != null).OrderBy(o => o.EndsAtUtc).FirstOrDefault();
+            Response.Headers.CacheControl = "no-cache";
+            return Ok(new
+            {
+                visual = visual == null ? null : PublicVisual(visual, lang),
+                countdown = countdown == null ? null : new { countdown.Mention, endsAt = countdown.EndsAtUtc },
+                offers = offers.Select(o => new { o.Id, o.Mention, o.Target, o.TargetKeys }),
+            });
+        }
+
+        /// <summary>Fiche œuvre : prix remisé de chaque combinaison (prix barré seulement s'il est légal).</summary>
+        [HttpGet("api/promotions/artworks/{slug}")]
+        public async Task<IActionResult> ArtworkPrices(string slug)
+        {
+            var artwork = int.TryParse(slug, out var id) ? await _artworks.GetArtworkByIdAsync(id) : await _artworks.GetArtworkBySlugAsync(slug);
+            if (artwork == null || !artwork.IsOnSite) return NotFound(new { message = "Œuvre introuvable." });
+            var offer = (await _offers.LoadAsync()).Build(artwork);
+            var promos = await _pricing.LoadAsync(new[] { artwork.Id }, Ct);
+            var prices = offer.Prices.Select(p => (p, d: promos.Apply(artwork, p))).Where(x => x.d != null).ToList();
+            var first = prices.FirstOrDefault().d;
+            return Ok(new
+            {
+                mention = first?.Mention,
+                endsAt = prices.Where(x => x.d!.ShowCountdown).Select(x => x.d!.EndsAtUtc).Min(),
+                prices = prices.Select(x => new
+                {
+                    x.p.Support, x.p.Size, x.p.Frame, x.p.Mat,
+                    original = x.p.Price, price = x.d!.Price, reference = x.d.ReferencePrice, mention = x.d.Mention,
+                }),
+            });
+        }
+
+        // ================================================================== admin
+
+        [HttpGet("api/admin/promotions")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public async Task<IActionResult> AdminList()
+        {
+            var now = DateTime.UtcNow;
+            var visuals = await _store.ListVisualsAsync(Ct);
+            var shownId = PromotionRules.ShownVisual(visuals.Select(v => v.ToRule()), now);
+            return Ok(new
+            {
+                visuals = visuals.Select(v => new { visual = v, displayedNow = v.Id == shownId }),
+                offers = (await _store.ListOffersAsync(Ct)).Select(o => new { offer = o, activeNow = PromotionRules.IsActive(o, now) }),
+                events = await _store.ListEventsAsync(100, Ct),
+                limits = new { imageKb = PromotionRules.MaxImageBytes / 1024, videoMb = PromotionRules.MaxVideoBytes / 1024 / 1024, minWidth = PromotionRules.MinWidth },
+            });
+        }
+
+        // ------------------------------------------------------------------ visuels
+
+        [HttpPost("api/admin/promotions/visuals")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        [Consumes("multipart/form-data"), RequestSizeLimit(12 * 1024 * 1024)]
+        public Task<IActionResult> CreateVisual([FromForm] PromoVisualForm form) => SaveVisual(null, form);
+
+        [HttpPut("api/admin/promotions/visuals/{id:int}")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        [Consumes("multipart/form-data"), RequestSizeLimit(12 * 1024 * 1024)]
+        public Task<IActionResult> UpdateVisual(int id, [FromForm] PromoVisualForm form) => SaveVisual(id, form);
+
+        private async Task<IActionResult> SaveVisual(int? id, PromoVisualForm form)
+        {
+            var visual = id is int i ? await _store.GetVisualAsync(i, Ct) : new PromoVisualData { CreatedAtUtc = DateTime.UtcNow };
+            if (visual == null) return NotFound(new { message = "Visuel introuvable." });
+
+            var title = form.Title?.Trim();
+            if (string.IsNullOrEmpty(title) || title.Length > 120) return BadRequest(new { message = "Titre interne obligatoire (120 caractères au plus)." });
+            var kind = form.MediaKind == "video" ? "video" : "image";
+            if (form.StartsAtUtc is { } s && form.EndsAtUtc is { } e && e <= s) return BadRequest(new { message = "La date de fin doit être après la date de début." });
+
+            Dictionary<string, PromoVisualText> texts;
+            try { texts = JsonSerializer.Deserialize<Dictionary<string, PromoVisualText>>(form.TextsJson ?? "{}", new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new(); }
+            catch (JsonException) { return BadRequest(new { message = "Textes par langue illisibles." }); }
+            texts = texts.Where(t => Languages.Contains(t.Key)).ToDictionary(t => t.Key, t => new PromoVisualText(Clean(t.Value.Alt, 200), CleanLink(t.Value.Link)));
+            if (!texts.TryGetValue("fr", out var fr) || string.IsNullOrWhiteSpace(fr.Alt))
+                return BadRequest(new { message = "Le texte alternatif en français est obligatoire (accessibilité)." });
+
+            // Fichiers : enregistrés tels quels (aucune recompression, R051), nom GUID (cache long sûr).
+            var saved = new List<string>();
+            async Task<(string? Url, string? Error)> Store(IFormFile? file, bool video)
+            {
+                if (file == null) return (null, null);
+                var bytes = new byte[file.Length];
+                await using (var input = file.OpenReadStream()) await input.ReadExactlyAsync(bytes, Ct);
+                var ext = PromotionRules.DetectMedia(bytes.AsSpan(0, Math.Min(16, bytes.Length)));
+                if (PromotionRules.CheckMedia(ext, bytes.LongLength, video) is { } error) return (null, $"{file.FileName} : {error}");
+                var url = await _files.SavePublicFileAsync(bytes, "promotions", $"{Guid.NewGuid():N}{ext}", Ct);
+                saved.Add(url);
+                return (url, null);
+            }
+
+            var desktop = await Store(form.Desktop, kind == "video");
+            var mobile = await Store(form.Mobile, kind == "video");
+            var poster = await Store(form.Poster, false);
+            var mobilePoster = await Store(form.MobilePoster, false);
+            var firstError = new[] { desktop, mobile, poster, mobilePoster }.Select(x => x.Error).FirstOrDefault(x => x != null);
+            if (firstError != null) { saved.ForEach(_files.DeleteImage); return BadRequest(new { message = firstError }); }
+
+            var oldFiles = new List<string?>();
+            if (desktop.Url != null || kind != visual.MediaKind) { oldFiles.Add(visual.DesktopUrl); visual.DesktopUrl = desktop.Url; visual.Width = form.Width; visual.Height = form.Height; }
+            if (mobile.Url != null || form.RemoveMobile || kind != visual.MediaKind) { oldFiles.Add(visual.MobileUrl); visual.MobileUrl = mobile.Url; visual.MobileWidth = form.MobileWidth; visual.MobileHeight = form.MobileHeight; }
+            if (poster.Url != null || kind == "image") { oldFiles.Add(visual.PosterUrl); visual.PosterUrl = poster.Url; }
+            if (mobilePoster.Url != null || kind == "image" || form.RemoveMobile) { oldFiles.Add(visual.MobilePosterUrl); visual.MobilePosterUrl = mobilePoster.Url; }
+            visual.MediaKind = kind;
+
+            if (visual.DesktopUrl == null) { saved.ForEach(_files.DeleteImage); return BadRequest(new { message = kind == "video" ? "Envoyez la vidéo (version ordinateur)." : "Envoyez l’image (version ordinateur)." }); }
+            if (kind == "video" && visual.PosterUrl == null) { saved.ForEach(_files.DeleteImage); return BadRequest(new { message = "Une vidéo demande son image d’affiche (affichée pendant le chargement et si la vidéo ne se lit pas)." }); }
+            if (visual.Width is not > 0 || visual.Height is not > 0) { saved.ForEach(_files.DeleteImage); return BadRequest(new { message = "Dimensions du visuel inconnues : renvoyez le fichier." }); }
+            if (visual.Width < PromotionRules.MinWidth) { saved.ForEach(_files.DeleteImage); return BadRequest(new { message = $"Visuel trop petit ({visual.Width} px de large) : {PromotionRules.MinWidth} px au moins, 1920 conseillés." }); }
+
+            visual.Title = title;
+            visual.Texts = texts;
+            visual.StartsAtUtc = form.StartsAtUtc;
+            visual.EndsAtUtc = form.EndsAtUtc;
+            visual.UpdatedAtUtc = DateTime.UtcNow;
+            var result = await _store.SaveVisualAsync(visual, Ct);
+            foreach (var old in oldFiles.Where(o => o != null && !saved.Contains(o))) _files.DeleteImage(old);
+            await Log("visual", result.Id, id == null ? "creation" : "modification", $"{result.Title} ({result.MediaKind})");
+            return Ok(result);
+        }
+
+        [HttpPost("api/admin/promotions/visuals/{id:int}/show")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public async Task<IActionResult> ShowVisual(int id)
+        {
+            var visual = await _store.GetVisualAsync(id, Ct);
+            if (visual == null) return NotFound(new { message = "Visuel introuvable." });
+            await _store.ShowVisualAsync(id, Ct);
+            await Log("visual", id, "afficher-a-la-place", visual.Title);
+            return Ok(new { id });
+        }
+
+        [HttpPost("api/admin/promotions/visuals/hide")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public async Task<IActionResult> HideVisual()
+        {
+            await _store.ShowVisualAsync(null, Ct);
+            await Log("visual", 0, "retirer", "héros normal remis");
+            return Ok(new { });
+        }
+
+        [HttpPost("api/admin/promotions/visuals/{id:int}/visibility")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public async Task<IActionResult> VisualVisibility(int id, [FromBody] PromoVisibilityBody body)
+        {
+            var visual = await _store.GetVisualAsync(id, Ct);
+            if (visual == null) return NotFound(new { message = "Visuel introuvable." });
+            visual.IsVisible = body.Visible;
+            visual.UpdatedAtUtc = DateTime.UtcNow;
+            await _store.SaveVisualAsync(visual, Ct);
+            await Log("visual", id, body.Visible ? "rendre-visible" : "rendre-invisible", visual.Title);
+            return Ok(visual);
+        }
+
+        [HttpDelete("api/admin/promotions/visuals/{id:int}")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public async Task<IActionResult> DeleteVisual(int id)
+        {
+            var visual = await _store.GetVisualAsync(id, Ct);
+            if (visual == null) return NotFound(new { message = "Visuel introuvable." });
+            await _store.DeleteVisualAsync(id, Ct);
+            foreach (var f in new[] { visual.DesktopUrl, visual.MobileUrl, visual.PosterUrl, visual.MobilePosterUrl }) _files.DeleteImage(f);
+            await Log("visual", id, "suppression", visual.Title);
+            return Ok(new { id });
+        }
+
+        // ------------------------------------------------------------------ offres
+
+        [HttpPost("api/admin/promotions/offers")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public Task<IActionResult> CreateOffer([FromBody] PromoOfferBody body) => SaveOffer(null, body);
+
+        [HttpPut("api/admin/promotions/offers/{id:int}")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public Task<IActionResult> UpdateOffer(int id, [FromBody] PromoOfferBody body) => SaveOffer(id, body);
+
+        private async Task<IActionResult> SaveOffer(int? id, PromoOfferBody body)
+        {
+            PromoOffer? previous = null;
+            if (id is int i && (previous = await _store.GetOfferAsync(i, Ct)) == null) return NotFound(new { message = "Offre introuvable." });
+            var offer = ToOffer(id ?? 0, body, previous);
+            if (PromotionRules.Validate(offer) is { } error) return BadRequest(new { message = error });
+            var saved = await _store.SaveOfferAsync(offer, Ct);
+            await Log("offer", saved.Id, id == null ? "creation" : "modification", Describe(saved));
+            return Ok(saved);
+        }
+
+        /// <summary>Prévisualisation avant activation : œuvres touchées et prix (sans rien enregistrer).</summary>
+        [HttpPost("api/admin/promotions/offers/preview")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public async Task<IActionResult> PreviewOffer([FromBody] PromoOfferBody body)
+        {
+            var offer = ToOffer(-1, body with { Enabled = true }, null) with { StartsAtUtc = null, ActivatedAtUtc = body.StartsAtUtc ?? DateTime.UtcNow };
+            if (PromotionRules.Validate(offer with { ShowCountdown = false }) is { } error) return BadRequest(new { message = error });
+            var artworks = (await _artworks.GetArtworksAsync(null, false)).Where(a => a.IsOnSite).ToList();
+            var context = await _offers.LoadAsync();
+            var history = await _store.PriceHistoryAsync(artworks.Select(a => a.Id).ToList(), Ct);
+            var pricing = new PromotionPricing(new[] { offer }, history, DateTime.UtcNow);
+            var rows = new List<object>();
+            var touched = 0;
+            foreach (var a in artworks)
+            {
+                var prices = context.Build(a).Prices.Select(p => (p, d: pricing.Apply(a, p))).Where(x => x.d != null).ToList();
+                if (prices.Count == 0) continue;
+                touched++;
+                if (rows.Count >= 30) continue;
+                var cheapest = prices.MinBy(x => x.d!.Price);
+                rows.Add(new { a.Id, a.Title, a.CollectionName, variants = prices.Count, from = cheapest.p.Price, fromDiscounted = cheapest.d!.Price, reference = cheapest.d.ReferencePrice });
+            }
+            return Ok(new { touched, sample = rows });
+        }
+
+        [HttpDelete("api/admin/promotions/offers/{id:int}")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public async Task<IActionResult> DeleteOffer(int id)
+        {
+            var offer = await _store.GetOfferAsync(id, Ct);
+            if (offer == null) return NotFound(new { message = "Offre introuvable." });
+            await _store.DeleteOfferAsync(id, Ct);
+            await Log("offer", id, "suppression", Describe(offer));
+            return Ok(new { id });
+        }
+
+        // ================================================================== outils
+
+        /// <summary>Offre depuis la saisie ; l'activation est horodatée quand l'interrupteur passe à « allumé » (début des 30 jours).</summary>
+        public static PromoOffer ToOffer(int id, PromoOfferBody b, PromoOffer? previous)
+        {
+            var target = b.Target ?? OfferTargets.Site;
+            var keys = target == OfferTargets.Site ? new List<string>()
+                : (b.TargetKeys ?? new()).Select(k => k?.Trim() ?? "").Where(k => k.Length is > 0 and <= 60).Distinct().Take(500).ToList();
+            var activated = b.Enabled ? (previous is { Enabled: true } ? previous.ActivatedAtUtc : DateTime.UtcNow) : null;
+            return new PromoOffer(id, b.Name?.Trim() ?? "", b.Mention?.Trim() ?? "", b.Kind ?? "", b.Value, target, keys,
+                Utc(b.StartsAtUtc), Utc(b.EndsAtUtc), b.Enabled, b.ShowCountdown, activated);
+        }
+
+        private static DateTime? Utc(DateTime? d) => d is null ? null : d.Value.Kind == DateTimeKind.Utc ? d : d.Value.ToUniversalTime();
+
+        private static string Describe(PromoOffer o)
+            => $"{o.Name} · {(o.Kind == DiscountKinds.Percent ? $"-{o.Value} %" : $"-{o.Value} €")} · {o.Target}" +
+               (o.TargetKeys.Count > 0 ? $" ({string.Join(", ", o.TargetKeys.Take(10))})" : "") +
+               $" · {(o.Enabled ? "allumée" : "éteinte")} · du {o.StartsAtUtc:yyyy-MM-dd HH:mm} au {o.EndsAtUtc:yyyy-MM-dd HH:mm} UTC";
+
+        private Task Log(string entity, int id, string action, string? details)
+            => _store.AddEventAsync(new PromoEvent(DateTime.UtcNow, Who, entity, id, action, details), Ct);
+
+        private static string? Clean(string? s, int max) { s = s?.Trim(); return string.IsNullOrEmpty(s) ? null : s.Length > max ? s[..max] : s; }
+
+        /// <summary>Lien de destination : chemin du site seulement (« /… »), jamais une adresse externe ni « javascript: ».</summary>
+        public static string? CleanLink(string? link)
+        {
+            link = link?.Trim();
+            if (string.IsNullOrEmpty(link)) return null;
+            if (!link.StartsWith('/') || link.StartsWith("//") || link.Contains('\\') || link.Length > 300) return null;
+            return link;
+        }
+
+        private static object PublicVisual(PromoVisualData v, string? lang)
+        {
+            var l = Languages.Contains(lang ?? "") ? lang! : "fr";
+            v.Texts.TryGetValue("fr", out var fr);
+            v.Texts.TryGetValue(l, out var t);
+            return new
+            {
+                v.Id, v.MediaKind, v.DesktopUrl, v.MobileUrl, v.PosterUrl, v.MobilePosterUrl, v.Width, v.Height, v.MobileWidth, v.MobileHeight,
+                alt = string.IsNullOrWhiteSpace(t?.Alt) ? fr?.Alt : t!.Alt,
+                link = string.IsNullOrWhiteSpace(t?.Link) ? fr?.Link : t!.Link,
+                endsAt = v.EndsAtUtc,
+            };
+        }
+    }
+}

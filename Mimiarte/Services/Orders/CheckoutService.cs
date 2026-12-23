@@ -215,6 +215,10 @@ namespace Mimiarte.Api.Services.Orders
                     quantity = p.Item?.Quantity ?? lines[p.Index].Quantity,
                     unitPrice = p.Item == null ? (decimal?)null : p.Item.UnitPriceCents / 100m,
                     lineTotal = p.Item == null ? (decimal?)null : p.Item.LineTotalCents / 100m,
+                    // Offre (Admin · Promotions) : prix barré = prix le plus bas des 30 jours (null = pas de prix barré, mention seule).
+                    promoMention = p.Promo?.Mention,
+                    referenceUnitPrice = p.Promo?.ReferencePrice,
+                    promoEndsAt = p.Promo?.ShowCountdown == true ? p.Promo.EndsAtUtc : null,
                 }),
                 subtotal = subtotal / 100m,
                 shipping = shippingCents / 100m,

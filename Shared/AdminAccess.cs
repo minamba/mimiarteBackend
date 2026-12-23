@@ -53,6 +53,9 @@ namespace Mimiarte.Security
         /// <summary>Geste rattaché à « reseaux » : passer une publication à « Prêt » (validée par Min's) ou la refuser.</summary>
         public const string ReseauxValidation = "reseaux-validation";
 
+        /// <summary>Admin · Promotions : visuel promo à la place du héros de l'accueil et offres (remises) (23/12/2026).</summary>
+        public const string Promotions = "promotions";
+
         public static readonly IReadOnlyList<AdminPermissionInfo> All = new[]
         {
             new AdminPermissionInfo(Collections, "Collections", "Catalogue", null, "Créer et modifier les collections."),
@@ -77,6 +80,7 @@ namespace Mimiarte.Security
             new AdminPermissionInfo(FichiersSignes, "Fichiers signés", "Catalogue", null, "Déposer les fichiers d’impression signés (P, M, G) d’une œuvre et remplacer son image par la version signée."),
             new AdminPermissionInfo(Reseaux, "Réseaux", "Communication", null, "Voir les statistiques des réseaux sociaux, préparer et programmer les publications du planning."),
             new AdminPermissionInfo(ReseauxValidation, "Valider les publications", "Communication", Reseaux, "Passer une publication à « Prêt » (validée par Min’s) ou la refuser ; sans ce droit, rien n’est publié."),
+            new AdminPermissionInfo(Promotions, "Promotions", "Ventes", null, "Afficher un visuel promo (image ou vidéo) à la place du héros de l’accueil et créer des offres (remises) sur le site, des collections, des œuvres ou des supports."),
         };
 
         /// <summary>
@@ -90,6 +94,7 @@ namespace Mimiarte.Security
             FichiersSignes,
             Reseaux,
             ReseauxValidation,
+            Promotions,
         };
 
         private static readonly Dictionary<string, AdminPermissionInfo> ByKey =

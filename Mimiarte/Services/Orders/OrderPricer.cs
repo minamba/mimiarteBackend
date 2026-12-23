@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Options;
 using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Services.Fulfillment;
+using Mimiarte.Api.Services.Promotions;
 using Mimiarte.Domain.Fulfillment;
 using Mimiarte.Domain.Orders;
 using Mimiarte.Domain.Pricing;
@@ -12,8 +13,8 @@ namespace Mimiarte.Api.Services.Orders
     /// <summary>Une ligne demandée par le client : l'œuvre (id ou slug), ses options et la quantité. Aucun prix.</summary>
     public record CheckoutLine(int? ArtworkId, string? Slug, string Support, string Size, string Frame, string? Mat, int Quantity);
 
-    /// <summary>Ligne recalculée par le serveur : la ligne de commande prête à enregistrer, ou la raison du refus.</summary>
-    public record PricedLine(int Index, OrderItem? Item, string? Error);
+    /// <summary>Ligne recalculée par le serveur ; Promo = remise appliquée au prix unitaire (null sans offre en vigueur).</summary>
+    public record PricedLine(int Index, OrderItem? Item, string? Error, Domain.Promotions.AppliedDiscount? Promo = null);
 
     /// <summary>Prix réels des lignes d'un panier (jamais ceux envoyés par le navigateur).</summary>
     public interface IOrderPricer
@@ -36,12 +37,14 @@ namespace Mimiarte.Api.Services.Orders
         private readonly IArtworkService _artworks;
         private readonly IOfferCalculator _offers;
         private readonly PricingSettingsProvider _settings;
+        private readonly IPromotionPricingLoader? _promotions;
 
-        public OrderPricer(IArtworkService artworks, IOfferCalculator offers, PricingSettingsProvider settings)
+        public OrderPricer(IArtworkService artworks, IOfferCalculator offers, PricingSettingsProvider settings, IPromotionPricingLoader? promotions = null)
         {
             _artworks = artworks;
             _offers = offers;
             _settings = settings;
+            _promotions = promotions;
         }
 
         public async Task<bool> VatFranchiseAsync() => (await _settings.GetAsync()).Settings.VatFranchise;
@@ -71,7 +74,26 @@ namespace Mimiarte.Api.Services.Orders
 
                 result.Add(Price(index, line, cached.Artwork, cached.Offer));
             }
+
+            // Offres (Admin · Promotions) : une seule par article, la plus avantageuse, calculée ICI (panier, commande, Stripe).
+            if (_promotions != null && result.Any(r => r.Item != null))
+            {
+                var promos = await _promotions.LoadAsync(offers.Keys.ToList());
+                for (var i = 0; i < result.Count; i++)
+                    if (result[i].Item is { } item && offers.TryGetValue(item.ArtworkId, out var o))
+                        result[i] = ApplyPromo(result[i], o.Artwork, o.Offer, promos);
+            }
             return result;
+        }
+
+        /// <summary>Remise d'une ligne déjà tarifée (fonction pure, testée) : prix unitaire remplacé par le prix remisé.</summary>
+        public static PricedLine ApplyPromo(PricedLine line, Domain.Models.Artwork artwork, ArtworkOffer offer, PromotionPricing promos)
+        {
+            if (line.Item is not { } item) return line;
+            var price = offer.Prices.FirstOrDefault(p => p.Support == item.Support && p.Size == item.Size && p.Frame == item.Frame && p.Mat == item.Mat);
+            if (price == null || promos.Apply(artwork, price) is not { } promo) return line;
+            item.UnitPriceCents = (long)Math.Round(promo.Price * 100m, MidpointRounding.AwayFromZero);
+            return line with { Promo = promo };
         }
 
         /// <summary>Prix d'une ligne d'après une offre déjà calculée (fonction pure, testée).</summary>
