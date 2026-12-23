@@ -105,8 +105,9 @@ namespace Mimiarte.Dal.Repositories
                 .Select(a => new AnalyticsItem(a.Key, collectionNames.FirstOrDefault(t => t.Slug == a.Key)?.Name, a.Views, a.Visitors))
                 .ToList();
 
-            // Entonnoir : visites (sessions) ayant atteint chaque étape.
-            var all = Period(from, to);
+            // Entonnoir : visites (sessions) ayant atteint chaque étape. Pages vues et événements seulement : une ligne
+            // « exclu » (robot, équipe, admin) n'y entre jamais, quel que soit son Name (remarque d'Omar, 23/12/2026).
+            var all = Period(from, to).Where(h => h.Kind != AnalyticsKinds.Excluded);
             report.Funnel = new AnalyticsFunnel
             {
                 ArtworkViews = await all
