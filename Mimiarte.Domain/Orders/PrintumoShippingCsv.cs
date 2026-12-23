@@ -54,8 +54,9 @@ namespace Mimiarte.Domain.Orders
         /// (l'adresse exacte n'est pas connue au panier ; on ne vend jamais sous le coût). Deux formes de même taille : la plus chère.
         /// <paramref name="allowedCountries"/> : pays que le site sait livrer ; les autres destinations sont ignorées et listées.
         /// <paramref name="soldSizes"/> (facultatif) : tailles vendues par support (« 70x50 ») ; les autres tailles sont ignorées.
-        /// Une taille vendue absente d'une grille reprend le coût de la plus petite taille plus grande de la même grille
-        /// (noté dans <see cref="PrintumoShippingParse.Notes"/>) ; s'il n'y en a pas, elle reste sans tarif (non livrable).
+        /// Une taille vendue absente d'une grille reste SANS tarif : aucun coût n'est inventé (décision de Min's du 23/12/2026
+        /// 16:54, cas du A6 papier) ; elle est signalée dans <see cref="PrintumoShippingParse.Notes"/>. Au panier, elle est
+        /// non livrable hors UE et offerte dans l'UE et à Monaco (<see cref="ShippingRateQuote.Quote"/>).
         /// </summary>
         public static PrintumoShippingParse Parse(IReadOnlyList<PrintumoShippingFile> files, IReadOnlyCollection<string> allowedCountries,
             IReadOnlyDictionary<string, IReadOnlySet<string>>? soldSizes = null)
@@ -109,12 +110,7 @@ namespace Mimiarte.Domain.Orders
                     foreach (var size in sizes ?? listed.Keys.ToHashSet())
                     {
                         if (listed.TryGetValue(size, out var c)) { best[(cc, ShippingTiers.Key(file.Support, file.Framed, size))] = c; continue; }
-                        var longest = ShippingTiers.LongestCm(size) ?? double.MaxValue;
-                        var larger = listed.Where(kv => (ShippingTiers.LongestCm(kv.Key) ?? 0) >= longest)
-                            .OrderBy(kv => ShippingTiers.LongestCm(kv.Key)).ThenByDescending(kv => kv.Value.First).FirstOrDefault();
-                        if (larger.Key == null) continue;
-                        best[(cc, ShippingTiers.Key(file.Support, file.Framed, size))] = larger.Value;
-                        var note = $"{ShippingTiers.FamilyLabel(ShippingTiers.Family(ShippingTiers.Key(file.Support, file.Framed, size)))} {size} absent de la grille Printumo : coût du {larger.Key}";
+                        var note = $"{ShippingTiers.FamilyLabel(ShippingTiers.Family(ShippingTiers.Key(file.Support, file.Framed, size)))} {size} absent de la grille Printumo : aucun tarif (non livrable hors UE, offert dans l'UE et à Monaco)";
                         if (!notes.Contains(note)) notes.Add(note);
                     }
                 }

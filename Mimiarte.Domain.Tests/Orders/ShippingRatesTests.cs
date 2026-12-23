@@ -27,6 +27,9 @@ namespace Mimiarte.Domain.Tests.Orders
             "14.8x10.5", "21x14.8", "30.5x20.3", "29.7x21", "40x30", "40.6x30.5", "42x29.7", "40x40", "50x40", "59.4x42", "50x50",
             "61x45.7", "70x50", "70x70", "84.1x59.4", "91.4x61", "100x70", "100x100", "140x100",
         };
+        /// <summary>Tailles vendues absentes des grilles de port Printumo du 23/12/2026 (vérifié dans les 4 CSV).</summary>
+        private static readonly string[] AbsentFromGrids = { "60x45", "14.8x10.5", "40x40" };   // toile 60×45 ; papier A6 et 40×40
+
         public static readonly string[] SoldCanvas =
         {
             "20x20", "25x20", "30x20", "30x30", "40x30", "50x25", "45x30", "50x40", "55x40", "60x40", "50x50", "60x45", "65x50", "70x50",
@@ -82,12 +85,12 @@ namespace Mimiarte.Domain.Tests.Orders
             var c = RealCosts();
             foreach (var cc in new[] { "FR", "DE", "CH", "NO", "GB", "US", "CA", "AU" })
             {
-                foreach (var size in SoldCanvas)
+                foreach (var size in SoldCanvas.Except(AbsentFromGrids))
                 {
                     Assert.True(c.ContainsKey((cc, $"toile-{size}")), $"{cc} toile {size}");
                     Assert.True(c.ContainsKey((cc, $"toile-cadre-{size}")), $"{cc} toile encadrée {size}");
                 }
-                foreach (var size in SoldPaper)
+                foreach (var size in SoldPaper.Except(AbsentFromGrids))
                 {
                     Assert.True(c.ContainsKey((cc, $"papier-{size}")), $"{cc} papier {size}");
                     Assert.True(c.ContainsKey((cc, $"papier-cadre-{size}")), $"{cc} papier encadré {size}");
@@ -95,7 +98,10 @@ namespace Mimiarte.Domain.Tests.Orders
             }
             // 33 pays : 26 de l'UE (sans Malte) + Monaco (papier seul) + 6 hors UE
             Assert.Equal(33, p.Costs.Select(x => x.Country).Distinct().Count());
-            Assert.Equal((SoldCanvas.Length + SoldPaper.Length) * 2 * 32 + SoldPaper.Length * 2, p.Costs.Count);
+            // toile 60 × 45, papier A6 et papier 40 × 40 : vendus mais absents des 4 grilles Printumo du 23/12 → aucun tarif
+            Assert.Equal((SoldCanvas.Length - 1) * 2 * 32 + (SoldPaper.Length - 2) * 2 * 33, p.Costs.Count);
+            Assert.DoesNotContain(p.Costs, x => x.Tier.EndsWith("-60x45") || x.Tier.EndsWith("-14.8x10.5") || x.Tier.EndsWith("-40x40"));
+            foreach (var s in AbsentFromGrids) Assert.Contains(p.Notes, n => n.Contains(s) && n.Contains("aucun tarif"));
             Assert.Contains("HK", p.IgnoredDestinations);    // Printumo livre, pas le site
             Assert.DoesNotContain(p.Costs, x => x.Country == "MT");
         }
@@ -134,13 +140,43 @@ namespace Mimiarte.Domain.Tests.Orders
         }
 
         [Fact]
-        public void Taille_vendue_absente_de_la_grille_reprend_la_plus_petite_plus_grande_et_le_dit()
+        public void Taille_vendue_absente_de_la_grille_reste_sans_tarif_et_le_dit()
         {
             var p = ParseReal();
-            var c = p.Costs.ToDictionary(x => (x.Country, x.Tier));
-            // A6 (14,8 × 10,5) est vendu mais absent des grilles papier : coût du A5 (21 × 14,8)
-            Assert.Equal(c[("US", "papier-21x14.8")].FirstCents, c[("US", "papier-14.8x10.5")].FirstCents);
-            Assert.Contains(p.Notes, n => n.Contains("14.8x10.5") && n.Contains("21x14.8"));
+            // A6 (14,8 × 10,5) est vendu mais absent des grilles papier : aucun coût inventé (Min's, 23/12 16:54), signalé.
+            Assert.DoesNotContain(p.Costs, x => x.Tier == "papier-14.8x10.5" || x.Tier == "papier-cadre-14.8x10.5");
+            Assert.Contains(p.Costs, x => x.Country == "US" && x.Tier == "papier-21x14.8");   // le A5 garde son vrai coût
+            Assert.Contains(p.Notes, n => n.Contains("14.8x10.5") && n.Contains("aucun tarif"));
+            Assert.DoesNotContain(p.Notes, n => n.Contains("coût du"));
+        }
+
+        [Fact]
+        public void A6_sans_tarif_offert_dans_l_UE_et_a_Monaco_non_livrable_hors_UE()
+        {
+            var rates = Current();
+            var a6 = new[] { new ShippingLine("papier", "14.8x10.5", "aucun", 2) };
+            foreach (var cc in new[] { "FR", "DE", "MC" })
+            {
+                var q = ShippingRateQuote.Quote(rates, cc, a6);
+                Assert.True(q.Available, cc);
+                Assert.Equal(0, q.FeeCents);
+                Assert.Equal((3, 8), (q.MinDays, q.MaxDays));
+                Assert.False(q.DutiesNotice);
+            }
+            foreach (var cc in new[] { "US", "CH", "GB" })
+            {
+                var q = ShippingRateQuote.Quote(rates, cc, a6);
+                Assert.False(q.Available, cc);
+                Assert.Contains("n'est pas livrable", q.Error);
+            }
+            // avec une autre œuvre du panier, les frais sont ceux de l'autre œuvre (FR : 0 €)
+            var mix = ShippingRateQuote.Quote(rates, "FR", new[] { a6[0], new ShippingLine("toile", "40x30", "aucun", 1) });
+            Assert.True(mix.Available);
+            Assert.Equal(0, mix.FeeCents);
+            // une taille connue des grilles mais désactivée pour un pays UE reste refusée (pas d'ouverture par la bande)
+            var off = rates.Select(r => r.Clone()).ToList();
+            off.Single(r => r.Country == "FR" && r.Tier == "papier-21x14.8").Enabled = false;
+            Assert.False(ShippingRateQuote.Quote(off, "FR", new[] { new ShippingLine("papier", "21x14.8", "aucun", 1) }).Available);
         }
 
         [Fact]
@@ -167,25 +203,43 @@ namespace Mimiarte.Domain.Tests.Orders
         // ------------------------------------------------------------------ prix client
 
         [Theory]
-        [InlineData(1099, ShippingRuleKinds.Offerte, 5, 100, 0)]
-        [InlineData(1099, ShippingRuleKinds.MargeEuros, 0, 100, 1100)]
-        [InlineData(1099, ShippingRuleKinds.MargeEuros, 2, 0, 1299)]
-        [InlineData(1000, ShippingRuleKinds.MargePourcent, 10, 0, 1100)]
-        [InlineData(1001, ShippingRuleKinds.MargePourcent, 10, 50, 1150)]
-        [InlineData(500, ShippingRuleKinds.MargeEuros, -10, 0, 0)]
-        public void Prix_client_cout_plus_regle(int cost, string kind, double value, int round, int expected)
-            => Assert.Equal(expected, ShippingPricing.ClientCents(cost, kind, (decimal)value, round));
+        [InlineData(1099, ShippingRuleKinds.Offerte, 5, 100, 0, 0)]
+        [InlineData(1099, ShippingRuleKinds.MargeEuros, 0, 100, 0, 1100)]
+        [InlineData(1099, ShippingRuleKinds.MargeEuros, 2, 0, 0, 1299)]
+        [InlineData(1000, ShippingRuleKinds.MargePourcent, 10, 0, 0, 1100)]
+        [InlineData(1001, ShippingRuleKinds.MargePourcent, 10, 50, 0, 1150)]
+        [InlineData(500, ShippingRuleKinds.MargeEuros, -10, 0, 0, 0)]
+        // TVA sur les frais de port (Min's, 23/12 16:54) : appliquée APRÈS la règle, AVANT l'arrondi ; « offerte » reste à 0.
+        [InlineData(1099, ShippingRuleKinds.Offerte, 5, 100, 0.20, 0)]
+        [InlineData(1000, ShippingRuleKinds.MargePourcent, 20, 0, 0.20, 1440)]     // 10 × 1,20 × 1,20
+        [InlineData(3345, ShippingRuleKinds.MargePourcent, 20, 100, 0.20, 4900)]   // 33,45 × 1,44 = 48,17 → 49 €
+        [InlineData(1099, ShippingRuleKinds.MargeEuros, 2, 0, 0.20, 1559)]         // (10,99 + 2) × 1,20 = 15,588 → 15,59
+        [InlineData(1000, ShippingRuleKinds.MargePourcent, 20, 0, 0.055, 1266)]    // autre taux des réglages : 12 × 1,055
+        public void Prix_client_cout_plus_regle_puis_TVA(int cost, string kind, double value, int round, double vat, int expected)
+            => Assert.Equal(expected, ShippingPricing.ClientCents(cost, kind, (decimal)value, round, (decimal)vat));
 
         [Fact]
         public void Prix_saisi_a_la_main_devient_la_regle()
         {
             var r = new ShippingRate { Country = "CH", Tier = "toile-70x50", CostCents = 3990, CostAdditionalCents = 1330 };
-            ShippingPricing.SetManualPrice(r, 4190);
+            ShippingPricing.SetManualPrice(r, 4190, 0m);
             Assert.Equal(4190, r.PriceCents);
             Assert.Equal(ShippingRuleKinds.MargeEuros, r.RuleKind);
             Assert.Equal(2m, r.RuleValue);
-            r.CostCents = 4100; ShippingPricing.Reprice(r);   // le coût monte : la marge de Min's est gardée
+            r.CostCents = 4100; ShippingPricing.Reprice(r, 0m);   // le coût monte : la marge de Min's est gardée
             Assert.Equal(4300, r.PriceCents);
+        }
+
+        [Fact]
+        public void Prix_saisi_a_la_main_est_TTC_la_marge_gardee_est_HT()
+        {
+            var r = new ShippingRate { Country = "CH", Tier = "toile-70x50", CostCents = 3990, CostAdditionalCents = 1330 };
+            ShippingPricing.SetManualPrice(r, 5000, 0.20m);
+            Assert.Equal(5000, r.PriceCents);                    // le prix saisi est gardé au centime
+            Assert.Equal(1.77m, r.RuleValue);                    // 50 ÷ 1,20 = 41,67 − 39,90 = 1,77 € HT
+            Assert.Equal(1596, r.AdditionalPriceCents);          // 13,30 × 1,20 (exemplaire en plus : sans la marge fixe)
+            r.CostCents = 4100; ShippingPricing.Reprice(r, 0.20m);
+            Assert.Equal(5132, r.PriceCents);                    // (41 + 1,77) × 1,20 = 51,324
         }
 
         [Theory]
@@ -196,13 +250,13 @@ namespace Mimiarte.Domain.Tests.Orders
         public void Saisies_invalides_refusees(string kind, double value, int round, int min, int max, int? price, string contains)
             => Assert.Contains(contains, ShippingPricing.Validate(kind, (decimal)value, round, min, max, price));
 
-        // Règle par défaut hors UE : coût HT × 1,20 (TVA du port non récupérée) arrondi à l'euro supérieur.
+        // Règle par défaut hors UE (Min's, 23/12 16:54) : coût HT × 1,20, puis TVA 20 % sur le port, arrondi à l'euro supérieur.
         [Theory]
-        [InlineData("US", "toile-100x80", 4100, 1400)]     // 33,45 × 1,2 = 40,14 → 41 € ; 11,15 × 1,2 = 13,38 → 14 €
-        [InlineData("US", "toile-150x120", 35400, 11800)]  // 295 × 1,2 = 354 € ; 98,33 × 1,2 = 118,00 → 118 €
-        [InlineData("CA", "toile-100x80", 8600, 2900)]     // 71 × 1,2 = 85,20 → 86 €
-        [InlineData("CH", "toile-65x50", 1400, 500)]       // 10,99 × 1,2 = 13,19 → 14 €
-        [InlineData("US", "papier-29.7x21", 1600, 0)]      // 12,99 × 1,2 = 15,59 → 16 € ; en plus 0 €
+        [InlineData("US", "toile-100x80", 4900, 1700)]     // 33,45 × 1,44 = 48,17 → 49 € ; 11,15 × 1,44 = 16,06 → 17 €
+        [InlineData("US", "toile-150x120", 42500, 14200)]  // 295 × 1,44 = 424,80 → 425 € ; 98,33 × 1,44 = 141,60 → 142 €
+        [InlineData("CA", "toile-100x80", 10300, 3500)]    // Rest of Canada, la plus chère : 71 × 1,44 = 102,24 → 103 € ; 23,67 × 1,44 = 34,08 → 35 €
+        [InlineData("CH", "toile-65x50", 1600, 600)]       // 10,99 × 1,44 = 15,83 → 16 € ; 3,66 × 1,44 = 5,27 → 6 €
+        [InlineData("US", "papier-29.7x21", 1900, 0)]      // 12,99 × 1,44 = 18,71 → 19 € ; en plus 0 €
         public void Nouvelle_ligne_hors_UE_cout_TTC_arrondi_a_l_euro(string country, string tier, int price, int additional)
         {
             var r = Current().Single(x => x.Country == country && x.Tier == tier);
@@ -226,7 +280,7 @@ namespace Mimiarte.Domain.Tests.Orders
             // réglage : coût + 5 € sans arrondi
             var custom = ShippingImportPlanner.NewRate(new ShippingCost("CH", "toile-65x50", 1099, 366), DateTime.UnixEpoch, "t",
                 new ShippingDefaults(ShippingRuleKinds.MargeEuros, 5m, 0));
-            Assert.Equal(1599, custom.PriceCents);
+            Assert.Equal(1919, custom.PriceCents);   // (10,99 + 5) × 1,20 = 19,188 → 19,19 (sans arrondi)
             var fr = ShippingImportPlanner.NewRate(new ShippingCost("FR", "toile-65x50", 800, 267), DateTime.UnixEpoch, "t",
                 new ShippingDefaults(ShippingRuleKinds.MargeEuros, 5m, 0));
             Assert.Equal(0, fr.PriceCents);   // l'UE reste offerte quel que soit le réglage hors UE
@@ -269,9 +323,9 @@ namespace Mimiarte.Domain.Tests.Orders
             Assert.Contains("1 ligne appliquée", text);
             Assert.Contains("1 à valider", text);
 
-            ShippingImportPlanner.ResolvePending(us, accept: true, DateTime.UtcNow, "mins");   // Min's valide
+            ShippingImportPlanner.ResolvePending(us, accept: true, DateTime.UtcNow, "mins", 0.20m);   // Min's valide
             Assert.Equal(4200, us.CostCents);
-            Assert.Equal(5100, us.PriceCents);                      // 42 × 1,2 = 50,40 → 51 €
+            Assert.Equal(6100, us.PriceCents);                      // 42 × 1,44 = 60,48 → 61 €
             Assert.Null(us.PendingReason);
         }
 
@@ -371,8 +425,8 @@ namespace Mimiarte.Domain.Tests.Orders
                 new ShippingLine("toile", "100x80", "aucun", 1),
             });
             Assert.True(q.Available);
-            // 100 × 80 : 41 € ; 40 × 30 en plus : 5,31 × 1,2 = 6,37 → 7 € ×2
-            Assert.Equal(4100 + 700 * 2, q.FeeCents);
+            // 100 × 80 : 49 € ; 40 × 30 en plus : 5,31 × 1,2 × 1,2 (TVA) = 7,65 → 8 € ×2
+            Assert.Equal(4900 + 800 * 2, q.FeeCents);
             Assert.True(q.DutiesNotice);
         }
 
@@ -382,8 +436,8 @@ namespace Mimiarte.Domain.Tests.Orders
             var rates = Current();
             var nue = ShippingRateQuote.Quote(rates, "AU", new[] { new ShippingLine("toile", "30x30", "aucun", 1) });
             var cadre = ShippingRateQuote.Quote(rates, "AU", new[] { new ShippingLine("toile", "30x30", "noir", 1) });
-            Assert.Equal(800, nue.FeeCents);      // 6,38 × 1,2 = 7,66 → 8 €
-            Assert.Equal(1000, cadre.FeeCents);   // 7,76 × 1,2 = 9,31 → 10 €
+            Assert.Equal(1000, nue.FeeCents);     // 6,38 × 1,44 = 9,19 → 10 €
+            Assert.Equal(1200, cadre.FeeCents);   // 7,76 × 1,44 = 11,17 → 12 €
         }
 
         [Fact]

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Request;
 using Mimiarte.Api.Services.Fulfillment;
 using Mimiarte.Api.Services.Notifications;
@@ -66,7 +67,7 @@ namespace Mimiarte.Api.Tests.Orders
             public ShippingRateService Service { get; }
             public string CanvasCsv { get; set; } = Canvas;
 
-            public Kit(FakeShippingRateRepository? repo = null)
+            public Kit(FakeShippingRateRepository? repo = null, decimal? vatRate = null)
             {
                 if (repo != null) Repo = repo;
                 Source.Setup(s => s.DownloadAsync(It.IsAny<CancellationToken>()))
@@ -74,8 +75,12 @@ namespace Mimiarte.Api.Tests.Orders
                 var orders = Mock.Of<IOptionsMonitor<OrderOptions>>(o => o.CurrentValue == new OrderOptions());
                 var fulfillment = Mock.Of<IOptionsMonitor<FulfillmentOptions>>(o => o.CurrentValue == new FulfillmentOptions());
                 var tg = Mock.Of<IOptionsMonitor<TelegramOptions>>(o => o.CurrentValue == new TelegramOptions { SiteUrl = "https://site.test" });
+                PricingSettingsProvider? pricing = null;
+                if (vatRate is decimal v)   // réglages de prix réels du site (Pricing:VatRate), statut fiscal non enregistré
+                    pricing = new PricingSettingsProvider(Mock.Of<IOptionsSnapshot<PricingOptions>>(o => o.Value == new PricingOptions { VatRate = v }),
+                        Mock.Of<IFiscalProfileRepository>());
                 Service = new ShippingRateService(Repo, Source.Object, orders, fulfillment, NullLogger<ShippingRateService>.Instance,
-                    new TeamNotifications(Telegram.Object, tg));
+                    new TeamNotifications(Telegram.Object, tg), pricing: pricing);
             }
 
             public List<string> Sent() => Telegram.Invocations.Where(i => (string)i.Arguments[0] == TelegramChannels.Alerts).Select(i => (string)i.Arguments[1]).ToList();
@@ -91,6 +96,25 @@ namespace Mimiarte.Api.Tests.Orders
             Assert.True(applied.Success);
             kit.Telegram.Invocations.Clear();
             return kit;
+        }
+
+        // TVA sur les frais de port (Min's, 23/12 16:54) : taux lu dans les réglages de prix, appliqué au chargement, à la
+        // saisie et à la règle « toutes les lignes hors UE » ; l'UE reste offerte.
+        [Fact]
+        public async Task TVA_du_port_lue_dans_les_reglages_de_prix()
+        {
+            var kit = new Kit(vatRate: 0.10m);
+            Assert.Equal(0.10m, await kit.Service.VatRateAsync());
+            var preview = await kit.Service.PreviewAsync("mins");
+            await kit.Service.ApplyPreviewAsync(preview.Run!.Id, "mins");
+            Assert.Equal(1500, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == "toile-65x50").PriceCents);   // 10,99 × 1,2 × 1,1 = 14,51 → 15 €
+            Assert.Equal(0, kit.Repo.Rates.Single(x => x.Country == "FR" && x.Tier == "toile-65x50").PriceCents);
+            await kit.Service.ApplyNonEuRuleAsync(new ShippingRateUpdate { RuleKind = ShippingRuleKinds.MargeEuros, RuleValue = 2, RoundCents = 0 }, "mins");
+            Assert.Equal(1429, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == "toile-65x50").PriceCents);   // (10,99 + 2) × 1,1 = 14,289
+            var (rate, _) = await kit.Service.UpdateAsync("CH", "toile-65x50", new ShippingRateUpdate { PriceCents = 2200 }, "mins");
+            Assert.Equal(2200, rate!.PriceCents);                                                                      // saisie TTC gardée
+            Assert.Equal(9.01m, rate.RuleValue);                                                                       // 22 ÷ 1,1 − 10,99
+            Assert.Equal(ShippingDefaults.StandardVatRate, await new Kit().Service.VatRateAsync());                     // sans réglages : 20 %
         }
 
         [Fact]
@@ -123,9 +147,9 @@ namespace Mimiarte.Api.Tests.Orders
             kit.CanvasCsv = Replace1(Replace1(Canvas, Ch100x80, "5:4,100 x 80 cm / 40 x 32″,Switzerland,,€41.90"), Us100x80, "5:4,100 x 80 cm / 40 x 32″,United States,,€42.00");
             var r = await kit.Service.RunAutomaticAsync(DateTime.UtcNow);
             Assert.True(r.Success);
-            Assert.Equal(5100, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == "toile-100x80").PriceCents);   // 41,90 × 1,2 = 50,28 → 51 €
+            Assert.Equal(6100, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == "toile-100x80").PriceCents);   // 41,90 × 1,2 × 1,2 (TVA) = 60,34 → 61 €
             var us = kit.Repo.Rates.Single(x => x.Country == "US" && x.Tier == "toile-100x80");
-            Assert.Equal(4100, us.PriceCents);   // inchangé : 33,45 × 1,2 → 41 €
+            Assert.Equal(4900, us.PriceCents);   // inchangé : 33,45 × 1,2 × 1,2 (TVA) → 49 €
             Assert.NotNull(us.PendingReason);
             var msg = Assert.Single(kit.Sent());
             Assert.Contains("1 ligne appliquée", msg);
@@ -176,7 +200,7 @@ namespace Mimiarte.Api.Tests.Orders
             var (rate, ok) = await kit.Service.UpdateAsync("ch", "toile-40x30", new ShippingRateUpdate { PriceCents = 1490, MinDays = 4, MaxDays = 9 }, "mins");
             Assert.Null(ok);
             Assert.Equal(1490, rate!.PriceCents);
-            Assert.Contains(kit.Repo.Changes, c => c.Field == "prix client" && c.OldValue == "14,00 €" && c.NewValue == "14,90 €" && c.Actor == "mins");
+            Assert.Contains(kit.Repo.Changes, c => c.Field == "prix client" && c.OldValue == "16,00 €" && c.NewValue == "14,90 €" && c.Actor == "mins");
         }
 
         [Fact]
@@ -200,7 +224,7 @@ namespace Mimiarte.Api.Tests.Orders
             var ch = grid.EnumerateArray().Single(c => c.GetProperty("country").GetString() == "CH");
             var toile = ch.GetProperty("tiers").EnumerateArray().Single(t => t.GetProperty("tier").GetString() == "toile");
             Assert.Contains(toile.GetProperty("sizes").EnumerateArray(), t => t.GetProperty("tier").GetString() == "toile-40x30" && t.GetProperty("price").GetDecimal() == 14.90m);
-            Assert.Equal(14m, toile.GetProperty("price").GetDecimal());        // plus petit prix toile vers CH (20 × 20 : 10,99 → 14 €)
+            Assert.Equal(14.90m, toile.GetProperty("price").GetDecimal());     // plus petit prix toile vers CH : le 40 × 30 saisi (20 × 20 : 10,99 × 1,44 → 16 €)
             Assert.True(toile.GetProperty("priceMax").GetDecimal() > 14.90m);   // jusqu'au plus grand format
 
             // Commande : même frais envoyés à Stripe
@@ -260,7 +284,7 @@ namespace Mimiarte.Api.Tests.Orders
                 Lines = new() { new CheckoutLineRequest { ArtworkId = 7, Support = "toile", Size = "40x30", Frame = "aucun", Quantity = 1 } },
             }));
             Assert.True(quote.GetProperty("shippingAvailable").GetBoolean());
-            Assert.Equal(20m, quote.GetProperty("shipping").GetDecimal());     // 15,92 × 1,2 = 19,10 → 20 €
+            Assert.Equal(23m, quote.GetProperty("shipping").GetDecimal());     // 15,92 × 1,2 × 1,2 (TVA) = 22,92 → 23 €
             Assert.Contains("US", quote.GetProperty("shippingCountries").EnumerateArray().Select(c => c.GetString()));
         }
 
@@ -274,7 +298,7 @@ namespace Mimiarte.Api.Tests.Orders
             var (count, error) = await kit.Service.ApplyNonEuRuleAsync(new ShippingRateUpdate { RuleKind = ShippingRuleKinds.MargeEuros, RuleValue = 2, RoundCents = 0 }, "mins");
             Assert.Null(error);
             Assert.True(count > 0);
-            Assert.Equal(1299, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == "toile-40x30").PriceCents);   // 10,99 + 2
+            Assert.Equal(1559, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == "toile-40x30").PriceCents);   // (10,99 + 2) × 1,20 (TVA)
             Assert.Equal(0, kit.Repo.Rates.Single(x => x.Country == "FR" && x.Tier == "toile-40x30").PriceCents);      // UE intacte
             Assert.Contains(kit.Repo.Changes, c => c.Country == "CH" && c.Field == "règle" && c.Actor == "mins");
         }

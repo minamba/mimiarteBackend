@@ -177,34 +177,43 @@ namespace Mimiarte.Domain.Orders
         public const string Preview = "apercu", Applied = "applique", Failed = "echec", Superseded = "abandonne";
     }
 
-    /// <summary>Calcul du prix client à partir du coût et de la règle (pur).</summary>
+    /// <summary>
+    /// Calcul du prix client à partir du coût et de la règle (pur). TVA sur les frais de port (décision de Min's du
+    /// 23/12/2026 16:54) : prix client TTC = règle appliquée au coût HT, × (1 + taux de TVA des réglages de prix), puis
+    /// arrondi. Même facteur qu'une œuvre (<c>PricingEngine</c>) : TVA facturée en société, TVA non récupérable sur le
+    /// coût fournisseur en franchise. Une ligne « offerte » reste à 0 €.
+    /// </summary>
     public static class ShippingPricing
     {
-        public static int ClientCents(int costCents, string kind, decimal value, int roundCents)
+        public static int ClientCents(int costCents, string kind, decimal value, int roundCents, decimal vatRate)
         {
             if (kind == ShippingRuleKinds.Offerte) return 0;
             decimal raw = kind == ShippingRuleKinds.MargePourcent ? costCents * (1 + value / 100m) : costCents + value * 100m;
             if (raw < 0) raw = 0;
+            raw *= 1 + vatRate;
             if (roundCents > 0) raw = Math.Ceiling(raw / roundCents) * roundCents;
             return (int)Math.Round(raw, MidpointRounding.AwayFromZero);
         }
 
-        /// <summary>Recalcule les deux prix client d'une ligne (exemplaire en plus : même règle, sans la marge fixe).</summary>
-        public static void Reprice(ShippingRate r)
+        /// <summary>Recalcule les deux prix client TTC d'une ligne (exemplaire en plus : même règle, sans la marge fixe).</summary>
+        public static void Reprice(ShippingRate r, decimal vatRate)
         {
-            r.PriceCents = ClientCents(r.CostCents, r.RuleKind, r.RuleValue, r.RoundCents);
+            r.PriceCents = ClientCents(r.CostCents, r.RuleKind, r.RuleValue, r.RoundCents, vatRate);
             r.AdditionalPriceCents = r.RuleKind == ShippingRuleKinds.MargeEuros
-                ? ClientCents(r.CostAdditionalCents, r.RuleKind, 0, r.RoundCents)
-                : ClientCents(r.CostAdditionalCents, r.RuleKind, r.RuleValue, r.RoundCents);
+                ? ClientCents(r.CostAdditionalCents, r.RuleKind, 0, r.RoundCents, vatRate)
+                : ClientCents(r.CostAdditionalCents, r.RuleKind, r.RuleValue, r.RoundCents, vatRate);
         }
 
-        /// <summary>Saisie manuelle d'un prix : elle devient la règle de la ligne (marge en euros = prix − coût, sans arrondi).</summary>
-        public static void SetManualPrice(ShippingRate r, int priceCents)
+        /// <summary>
+        /// Saisie manuelle d'un prix TTC : elle devient la règle de la ligne (marge HT en euros = prix ÷ (1 + TVA) − coût,
+        /// sans arrondi) ; le prix saisi est gardé au centime près.
+        /// </summary>
+        public static void SetManualPrice(ShippingRate r, int priceCents, decimal vatRate)
         {
             r.RuleKind = ShippingRuleKinds.MargeEuros;
-            r.RuleValue = (priceCents - r.CostCents) / 100m;
+            r.RuleValue = Math.Round((priceCents / (1 + vatRate) - r.CostCents) / 100m, 2, MidpointRounding.AwayFromZero);
             r.RoundCents = 0;
-            Reprice(r);
+            Reprice(r, vatRate);
             r.PriceCents = priceCents;   // exact, même si le coût est plus haut que le prix (marge négative bornée à 0 sinon)
         }
 
@@ -236,12 +245,13 @@ namespace Mimiarte.Domain.Orders
     public record ShippingCost(string Country, string Tier, int FirstCents, int AdditionalCents);
 
     /// <summary>
-    /// Règle donnée aux NOUVELLES lignes hors UE (réglage Orders:ShippingRates:NonEu…). Par défaut (choix du directeur du
-    /// 23/12/2026, à confirmer par Min's) : le port Printumo est facturé TTC et MimiArte ne récupère pas la TVA, donc
-    /// prix client = coût HT × 1,20 arrondi à l'euro supérieur (marge-pourcent 20, arrondi 100 centimes).
+    /// Règle donnée aux NOUVELLES lignes hors UE (réglage Orders:ShippingRates:NonEu…) et taux de TVA appliqué aux frais
+    /// de port. Par défaut (décisions de Min's du 23/12/2026 16:54) : coût HT × 1,20 (marge-pourcent 20), TVA en plus
+    /// (taux des réglages de prix, 20 % par défaut), arrondi à l'euro supérieur (100 centimes).
     /// </summary>
-    public record ShippingDefaults(string NonEuRuleKind, decimal NonEuRuleValue, int NonEuRoundCents)
+    public record ShippingDefaults(string NonEuRuleKind, decimal NonEuRuleValue, int NonEuRoundCents, decimal VatRate = ShippingDefaults.StandardVatRate)
     {
+        public const decimal StandardVatRate = 0.20m;
         public static readonly ShippingDefaults Standard = new(ShippingRuleKinds.MargePourcent, 20m, 100);
     }
 
@@ -285,6 +295,7 @@ namespace Mimiarte.Domain.Orders
         public static List<ShippingPlanLine> Plan(IReadOnlyList<ShippingRate> current, IReadOnlyList<ShippingCost> imported, bool automatic,
             ShippingDefaults? defaults = null)
         {
+            var vat = (defaults ?? ShippingDefaults.Standard).VatRate;
             var now = current.ToDictionary(r => (r.Country, r.Tier));
             var next = imported.GroupBy(c => (c.Country, c.Tier)).ToDictionary(g => g.Key, g => g.First());
             var lines = new List<ShippingPlanLine>();
@@ -308,7 +319,7 @@ namespace Mimiarte.Domain.Orders
                 var probe = rate.Clone();
                 probe.CostCents = cost.FirstCents;
                 probe.CostAdditionalCents = cost.AdditionalCents;
-                ShippingPricing.Reprice(probe);
+                ShippingPricing.Reprice(probe, vat);
                 var increase = rate.CostCents > 0 ? (cost.FirstCents - rate.CostCents) * 100m / rate.CostCents : (cost.FirstCents > 0 ? 100m : 0m);
                 var reason = SuspectReason(rate.CostCents, cost.FirstCents)
                     ?? (automatic && increase > MaxAutoIncreasePercent ? $"hausse de {Math.Round(increase, 1).ToString(CultureInfo.InvariantCulture)} % (plus de 20 %)" : null);
@@ -340,7 +351,7 @@ namespace Mimiarte.Domain.Orders
                 MinDays = min, MaxDays = max, DutiesNotice = !eu,
                 Enabled = true, UpdatedAt = at, UpdatedBy = actor,
             };
-            ShippingPricing.Reprice(rate);
+            ShippingPricing.Reprice(rate, d.VatRate);
             return rate;
         }
 
@@ -351,6 +362,7 @@ namespace Mimiarte.Domain.Orders
         public static (List<ShippingRate> Rates, List<ShippingRateChange> Changes) Apply(IReadOnlyList<ShippingRate> current,
             IReadOnlyList<ShippingPlanLine> plan, DateTime at, string actor, string source, ShippingDefaults? defaults = null)
         {
+            var vat = (defaults ?? ShippingDefaults.Standard).VatRate;
             var rates = current.Select(r => r.Clone()).ToDictionary(r => (r.Country, r.Tier));
             var changes = new List<ShippingRateChange>();
             void Log(string c, string t, string field, object? o, object? n) => changes.Add(new ShippingRateChange
@@ -382,7 +394,7 @@ namespace Mimiarte.Domain.Orders
                             var oldCost = rate.CostCents; var oldPrice = rate.PriceCents;
                             rate.CostCents = l.NewCost ?? rate.CostCents; rate.CostAdditionalCents = l.NewAdditional ?? rate.CostAdditionalCents;
                             rate.PendingCostCents = null; rate.PendingCostAdditionalCents = null; rate.PendingReason = null;
-                            ShippingPricing.Reprice(rate);
+                            ShippingPricing.Reprice(rate, vat);
                             rate.UpdatedAt = at; rate.UpdatedBy = actor;
                             Log(l.Country, l.Tier, "coût Printumo", Euros(oldCost), Euros(rate.CostCents));
                             if (oldPrice != rate.PriceCents) Log(l.Country, l.Tier, "prix client", Euros(oldPrice), Euros(rate.PriceCents));
@@ -406,7 +418,7 @@ namespace Mimiarte.Domain.Orders
         }
 
         /// <summary>Clic de Min's sur une ligne « à valider » : accepte (applique le changement retenu) ou refuse (garde l'actuel).</summary>
-        public static List<ShippingRateChange> ResolvePending(ShippingRate rate, bool accept, DateTime at, string actor)
+        public static List<ShippingRateChange> ResolvePending(ShippingRate rate, bool accept, DateTime at, string actor, decimal vatRate)
         {
             var changes = new List<ShippingRateChange>();
             if (rate.PendingReason == null) return changes;
@@ -420,7 +432,7 @@ namespace Mimiarte.Domain.Orders
                     if (rate.PendingCostCents is int c) rate.CostCents = c;
                     if (rate.PendingCostAdditionalCents is int a) rate.CostAdditionalCents = a;
                     rate.Enabled = true;
-                    ShippingPricing.Reprice(rate);
+                    ShippingPricing.Reprice(rate, vatRate);
                     changes.Add(new ShippingRateChange { At = at, Actor = actor, Source = "admin", Country = rate.Country, Tier = rate.Tier, Field = "coût Printumo", OldValue = Euros(old), NewValue = Euros(rate.CostCents) });
                 }
             }
@@ -445,7 +457,9 @@ namespace Mimiarte.Domain.Orders
 
         /// <summary>
         /// Frais = prix « 1er exemplaire » du palier le plus cher du panier + prix « exemplaire en plus » de chaque autre
-        /// exemplaire. Une ligne sans tarif actif pour le pays = non livrable (message clair).
+        /// exemplaire. Une ligne sans tarif actif pour le pays = non livrable (message clair), sauf dans l'UE et à Monaco pour
+        /// une taille ABSENTE des grilles Printumo (A6 papier, aucune ligne pour aucun pays) : la livraison y est offerte
+        /// quel que soit le coût (décision de Min's), donc 0 € et le délai UE ; aucun coût n'est inventé.
         /// </summary>
         public static ShippingRateQuoteResult Quote(IReadOnlyList<ShippingRate> rates, string country, IReadOnlyList<ShippingLine> lines)
         {
@@ -458,6 +472,13 @@ namespace Mimiarte.Domain.Orders
             foreach (var l in lines)
             {
                 var tier = ShippingTiers.ForLine(l.Support, l.Size, l.Frame);
+                if (tier != null && !byTier.ContainsKey(tier) && ShippingImportPlanner.EuAndMonaco.Contains(cc) && rates.All(r => r.Tier != tier))
+                {
+                    var (min, max) = ShippingImportPlanner.DefaultDelay(cc);
+                    for (var i = 0; i < Math.Max(1, l.Quantity); i++)
+                        units.Add(new ShippingRate { Country = cc, Tier = tier, RuleKind = ShippingRuleKinds.Offerte, MinDays = min, MaxDays = max, Enabled = true });
+                    continue;
+                }
                 if (tier == null || !byTier.TryGetValue(tier, out var rate))
                     return new(false, 0, 0, 0, false, $"Ce format ({ShippingTiers.Label(tier ?? l.Size)}) n'est pas livrable vers ce pays ({cc}).");
                 for (var i = 0; i < Math.Max(1, l.Quantity); i++) units.Add(rate);

@@ -34,9 +34,8 @@ namespace Mimiarte.Api.Services.Orders
         public IReadOnlyList<ShippingCsvSource> EffectiveSources() => Sources.Count > 0 ? Sources : DefaultSources;
 
         /// <summary>
-        /// Règle des NOUVELLES lignes hors UE (correction Omar du 23/12/2026, choix du directeur à confirmer par Min's) :
-        /// le port Printumo est facturé TTC et MimiArte ne récupère pas la TVA, donc coût HT + 20 % arrondi à l'euro
-        /// supérieur. Les lignes existantes se changent dans l'admin (ligne par ligne ou « toutes les lignes hors UE »).
+        /// Règle des NOUVELLES lignes hors UE (décision de Min's du 23/12/2026 16:54, fixée par défaut) : coût HT + 20 %,
+        /// puis TVA des frais de port (taux des réglages de prix), arrondi à l'euro supérieur. Les lignes existantes se changent dans l'admin (ligne par ligne ou « toutes les lignes hors UE »).
         /// </summary>
         public string NonEuRuleKind { get; set; } = ShippingDefaults.Standard.NonEuRuleKind;
         public decimal NonEuRuleValue { get; set; } = ShippingDefaults.Standard.NonEuRuleValue;
@@ -123,10 +122,11 @@ namespace Mimiarte.Api.Services.Orders
         private readonly TeamNotifications? _notify;
         private readonly IOptionsMonitor<ShippingRateOptions>? _rateOptions;
         private readonly ILogger<ShippingRateService> _logger;
+        private readonly PricingSettingsProvider? _pricing;
 
         public ShippingRateService(IShippingRateRepository repo, IPrintumoShippingSource source, IOptionsMonitor<OrderOptions> orders,
             IOptionsMonitor<FulfillmentOptions> fulfillment, ILogger<ShippingRateService> logger, TeamNotifications? notify = null,
-            IOptionsMonitor<ShippingRateOptions>? rateOptions = null)
+            IOptionsMonitor<ShippingRateOptions>? rateOptions = null, PricingSettingsProvider? pricing = null)
         {
             _repo = repo;
             _source = source;
@@ -135,10 +135,18 @@ namespace Mimiarte.Api.Services.Orders
             _logger = logger;
             _notify = notify;
             _rateOptions = rateOptions;
+            _pricing = pricing;
         }
 
         /// <summary>Règle donnée aux nouvelles lignes hors UE (réglage Orders:ShippingRates:NonEu…).</summary>
         public ShippingDefaults NonEuDefault() => _rateOptions?.CurrentValue.NonEuDefaults() ?? ShippingDefaults.Standard;
+
+        /// <summary>Taux de TVA des frais de port = celui des réglages de prix (Pricing:VatRate), 20 % sans réglages.</summary>
+        public async Task<decimal> VatRateAsync()
+            => _pricing != null ? (await _pricing.GetAsync()).Settings.VatRate : ShippingDefaults.StandardVatRate;
+
+        /// <summary>Règle hors UE + TVA du moment, données au plan d'import.</summary>
+        private async Task<ShippingDefaults> DefaultsAsync() => NonEuDefault() with { VatRate = await VatRateAsync() };
 
         public Task<IReadOnlyList<ShippingRate>> GetAllAsync(CancellationToken ct = default) => _repo.GetAllAsync(ct);
         public Task<IReadOnlyList<ShippingRateChange>> HistoryAsync(int max = 200, CancellationToken ct = default) => _repo.ListChangesAsync(max, ct);
@@ -174,7 +182,7 @@ namespace Mimiarte.Api.Services.Orders
                 return new ShippingLoadResult(false, parsed.Error, failed, Array.Empty<ShippingPlanLine>(), Array.Empty<string>());
             }
             var current = await _repo.GetAllAsync(ct);
-            var plan = ShippingImportPlanner.Plan(current, parsed.Costs, automatic: false, NonEuDefault());
+            var plan = ShippingImportPlanner.Plan(current, parsed.Costs, automatic: false, await DefaultsAsync());
             var run = await _repo.AddImportAsync(new ShippingImportRun
             {
                 CreatedAt = DateTime.UtcNow, Trigger = SourceButton, Status = ShippingImportStatuses.Preview, Actor = actor,
@@ -193,8 +201,9 @@ namespace Mimiarte.Api.Services.Orders
                 return new ShippingLoadResult(false, "Aperçu introuvable ou déjà appliqué : rechargez les tarifs.", run, Array.Empty<ShippingPlanLine>(), Array.Empty<string>());
             var costs = JsonSerializer.Deserialize<List<ShippingCost>>(run.CostsJson, Json) ?? new();
             var current = await _repo.GetAllAsync(ct);
-            var plan = ShippingImportPlanner.Plan(current, costs, automatic: false, NonEuDefault());
-            var (rates, changes) = ShippingImportPlanner.Apply(current, plan, DateTime.UtcNow, actor, SourceButton, NonEuDefault());
+            var defaults = await DefaultsAsync();
+            var plan = ShippingImportPlanner.Plan(current, costs, automatic: false, defaults);
+            var (rates, changes) = ShippingImportPlanner.Apply(current, plan, DateTime.UtcNow, actor, SourceButton, defaults);
             await _repo.SaveAsync(rates, changes, ct);
             run.Status = ShippingImportStatuses.Applied;
             run.Applied = plan.Count(l => l.Kind != ShippingChangeKind.Unchanged && !l.Held);
@@ -225,8 +234,9 @@ namespace Mimiarte.Api.Services.Orders
                 Alert(Array.Empty<ShippingPlanLine>(), parsed.Error, "mise à jour hebdomadaire");
                 return new ShippingLoadResult(false, parsed.Error, failed, Array.Empty<ShippingPlanLine>(), Array.Empty<string>());
             }
-            var plan = ShippingImportPlanner.Plan(current, parsed.Costs, automatic: true, NonEuDefault());
-            var (rates, changes) = ShippingImportPlanner.Apply(current, plan, nowUtc, "mise à jour automatique", SourceAuto, NonEuDefault());
+            var defaults = await DefaultsAsync();
+            var plan = ShippingImportPlanner.Plan(current, parsed.Costs, automatic: true, defaults);
+            var (rates, changes) = ShippingImportPlanner.Apply(current, plan, nowUtc, "mise à jour automatique", SourceAuto, defaults);
             if (changes.Count > 0) await _repo.SaveAsync(rates, changes, ct);
             var run = await _repo.AddImportAsync(new ShippingImportRun
             {
@@ -253,8 +263,9 @@ namespace Mimiarte.Api.Services.Orders
             if (error != null) return (null, error);
 
             var before = rate.Clone();
-            if (u.PriceCents is int manual) ShippingPricing.SetManualPrice(rate, manual);
-            else { rate.RuleKind = kind; rate.RuleValue = value; rate.RoundCents = round; ShippingPricing.Reprice(rate); }
+            var vat = await VatRateAsync();
+            if (u.PriceCents is int manual) ShippingPricing.SetManualPrice(rate, manual, vat);
+            else { rate.RuleKind = kind; rate.RuleValue = value; rate.RoundCents = round; ShippingPricing.Reprice(rate, vat); }
             rate.MinDays = minDays; rate.MaxDays = maxDays;
             if (u.DutiesNotice is bool d) rate.DutiesNotice = d;
             if (u.Enabled is bool e) rate.Enabled = e;
@@ -277,7 +288,7 @@ namespace Mimiarte.Api.Services.Orders
             var rate = (await _repo.GetAllAsync(ct)).FirstOrDefault(r => r.Country == country.ToUpperInvariant() && r.Tier == tier)?.Clone();
             if (rate == null) return (null, "Ligne introuvable.");
             if (rate.PendingReason == null) return (null, "Rien à valider sur cette ligne.");
-            var changes = ShippingImportPlanner.ResolvePending(rate, accept, DateTime.UtcNow, actor);
+            var changes = ShippingImportPlanner.ResolvePending(rate, accept, DateTime.UtcNow, actor, await VatRateAsync());
             await _repo.SaveAsync(new[] { rate }, changes, ct);
             return (rate, null);
         }
@@ -293,6 +304,7 @@ namespace Mimiarte.Api.Services.Orders
             var error = ShippingPricing.Validate(kind, u.RuleValue ?? 0, u.RoundCents ?? 0, 0, 0, null);
             if (error != null) return (0, error);
             var at = DateTime.UtcNow;
+            var vat = await VatRateAsync();
             var rates = new List<ShippingRate>();
             var changes = new List<ShippingRateChange>();
             foreach (var r in (await _repo.GetAllAsync(ct)).Where(r => !ShippingImportPlanner.EuAndMonaco.Contains(r.Country)))
@@ -300,7 +312,7 @@ namespace Mimiarte.Api.Services.Orders
                 var rate = r.Clone();
                 var before = RuleText(rate); var oldPrice = rate.PriceCents;
                 rate.RuleKind = kind; rate.RuleValue = u.RuleValue ?? 0; rate.RoundCents = u.RoundCents ?? 0;
-                ShippingPricing.Reprice(rate);
+                ShippingPricing.Reprice(rate, vat);
                 if (before == RuleText(rate) && oldPrice == rate.PriceCents) continue;
                 rate.UpdatedAt = at; rate.UpdatedBy = actor;
                 rates.Add(rate);

@@ -38,10 +38,10 @@ namespace Mimiarte.Api.Tests.Orders
         [InlineData("BE", "1050", "Ixelles", 0)]
         [InlineData("DE", "10115", "Berlin", 0)]
         [InlineData("AT", "1010", "Wien", 0)]
-        [InlineData("CH", "8001", "Zürich", 1400)]        // tarif chargé : 10,99 × 1,2 → 14 €
-        [InlineData("GB", "SW1A 1AA", "London", 1000)]    // 8,00 × 1,2 → 10 €
-        [InlineData("US", "10001", "New York", 2000)]     // 15,92 × 1,2 → 20 €
-        [InlineData("CA", "H2X 1Y4", "Montréal", 2900)]   // 24,00 × 1,2 → 29 €
+        [InlineData("CH", "8001", "Zürich", 1600)]        // tarif chargé : 10,99 × 1,2 × 1,2 (TVA du port) → 16 €
+        [InlineData("GB", "SW1A 1AA", "London", 1200)]    // 8,00 × 1,44 = 11,52 → 12 €
+        [InlineData("US", "10001", "New York", 2300)]     // 15,92 × 1,44 = 22,92 → 23 €
+        [InlineData("CA", "H2X 1Y4", "Montréal", 3500)]   // 24,00 × 1,44 = 34,56 → 35 €
         public async Task Commande_frais_de_la_zone_ajoutes_au_total(string country, string postal, string city, long fee)
         {
             var kit = new PaymentTestKit();
@@ -88,12 +88,12 @@ namespace Mimiarte.Api.Tests.Orders
                 {
                     var item = PaymentTestKit.Item(); item.Quantity = l.Quantity; return new PricedLine(i, item, null);
                 }).ToList());
-            AddRate(kit, "CH", 1099, 366);   // 14 € puis 3,66 × 1,2 → 5 € par exemplaire en plus
+            AddRate(kit, "CH", 1099, 366);   // 16 € puis 3,66 × 1,44 = 5,27 → 6 € par exemplaire en plus
             var result = await kit.Checkout.CreateAsync(Request("CH", "8001", "Zürich", quantity: 3), null);
             var order = kit.Store.Values.Single();
             Assert.Equal(OperationStatus.Success, result.Status);
-            Assert.Equal(1400 + 2 * 500, order.ShippingCents);
-            Assert.Equal(3 * 10900 + 2400, order.TotalCents);
+            Assert.Equal(1600 + 2 * 600, order.ShippingCents);
+            Assert.Equal(3 * 10900 + 2800, order.TotalCents);
         }
 
         [Fact]
@@ -129,8 +129,8 @@ namespace Mimiarte.Api.Tests.Orders
             var kit = new PaymentTestKit();
             AddRate(kit, "US", 1592, 531);
             var quote = Json(await kit.Checkout.QuoteAsync(new CartQuoteRequest { Lines = PaymentTestKit.Request().Lines, Country = "us" }));
-            Assert.Equal(20m, quote.GetProperty("shipping").GetDecimal());
-            Assert.Equal(129m, quote.GetProperty("total").GetDecimal());
+            Assert.Equal(23m, quote.GetProperty("shipping").GetDecimal());   // 15,92 × 1,44 = 22,92 → 23 €
+            Assert.Equal(132m, quote.GetProperty("total").GetDecimal());
             Assert.False(quote.GetProperty("freeShipping").GetBoolean());
             Assert.Equal(ShippingRules.DutiesText, quote.GetProperty("dutiesNotice").GetString());
             Assert.Equal(10, quote.GetProperty("shippingZone").GetProperty("maxDays").GetInt32());
