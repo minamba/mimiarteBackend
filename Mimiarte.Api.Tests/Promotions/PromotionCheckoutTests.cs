@@ -114,6 +114,30 @@ namespace Mimiarte.Api.Tests.Promotions
             Assert.Null(PromotionsController.ToOffer(1, body with { Enabled = false }, kept).ActivatedAtUtc);
         }
 
+        [Fact]
+        public void Offre_expiree_puis_prolongee_reactivee_et_prix_barre_recalcule()
+        {
+            // Hiver -20 % du J-20 au J-10 (109 → 87,20), puis prolongée aujourd'hui jusqu'au J+5.
+            var previous = Winter() with { ActivatedAtUtc = Now.AddDays(-20), EndsAtUtc = Now.AddDays(-10) };
+            var body = new PromoOfferBody("Hiver", "Offre d’hiver", DiscountKinds.Percent, 20m, OfferTargets.Site, null, null, Now.AddDays(5), true, true);
+
+            var prolonged = PromotionsController.ToOffer(1, body, previous, Now);
+            Assert.Equal(Now, prolonged.ActivatedAtUtc);                                          // nouvelle remise : nouvelle activation
+            Assert.Equal(Now.AddDays(-20),                                                         // pas encore expirée : date gardée
+                PromotionsController.ToOffer(1, body, previous with { EndsAtUtc = Now.AddDays(1) }, Now).ActivatedAtUtc);
+
+            // Prix barré = plus bas des 30 jours avant AUJOURD'HUI, donc 87,20 (= prix remisé) : aucun prix barré affiché.
+            // Avec l'ancienne activation (J-20), il vaudrait 109 € : trop haut.
+            var history = new Dictionary<(int, string), IReadOnlyList<PricePoint>>
+            {
+                [(7, "toile|40x30|aucun|")] = new[] { new PricePoint(Now.AddDays(-60), 109m), new PricePoint(Now.AddDays(-20), 87.2m), new PricePoint(Now.AddDays(-10), 109m) },
+            };
+            var applied = new PromotionPricing(new[] { prolonged }, history, Now).Apply(Confluence, Offer.Prices[0]);
+            Assert.NotNull(applied);
+            Assert.Equal(87.2m, applied!.Price);
+            Assert.Null(applied.ReferencePrice);
+        }
+
         [Theory]
         [InlineData("/collections/horizons", "/collections/horizons")]
         [InlineData("https://ailleurs.test", null)]

@@ -347,13 +347,19 @@ namespace Mimiarte.Api.Controllers
 
         // ================================================================== outils
 
-        /// <summary>Offre depuis la saisie ; l'activation est horodatée quand l'interrupteur passe à « allumé » (début des 30 jours).</summary>
-        public static PromoOffer ToOffer(int id, PromoOfferBody b, PromoOffer? previous)
+        /// <summary>
+        /// Offre depuis la saisie ; l'activation est horodatée quand l'interrupteur passe à « allumé » (début des 30 jours).
+        /// Offre déjà EXPIRÉE (fin ≤ maintenant) puis prolongée = nouvelle remise : nouvelle activation, sinon le prix barré
+        /// serait calculé avant l'ancienne remise et resterait trop haut (art. L112-1-1).
+        /// </summary>
+        public static PromoOffer ToOffer(int id, PromoOfferBody b, PromoOffer? previous, DateTime? nowUtc = null)
         {
+            var now = nowUtc ?? DateTime.UtcNow;
             var target = b.Target ?? OfferTargets.Site;
             var keys = target == OfferTargets.Site ? new List<string>()
                 : (b.TargetKeys ?? new()).Select(k => k?.Trim() ?? "").Where(k => k.Length is > 0 and <= 60).Distinct().Take(500).ToList();
-            var activated = b.Enabled ? (previous is { Enabled: true } ? previous.ActivatedAtUtc : DateTime.UtcNow) : null;
+            var stillRunning = previous is { Enabled: true } && !(previous.EndsAtUtc is { } end && end <= now);
+            var activated = b.Enabled ? (stillRunning ? previous!.ActivatedAtUtc : now) : null;
             // Mentions traduites : clés « en », « de » seulement (une autre clé est refusée par Validate) ; vide = français.
             var mentions = (b.Mentions ?? new()).Where(m => !string.IsNullOrWhiteSpace(m.Value))
                 .ToDictionary(m => m.Key.Trim().ToLowerInvariant(), m => m.Value!.Trim());
