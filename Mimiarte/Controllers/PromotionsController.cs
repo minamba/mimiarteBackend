@@ -193,30 +193,32 @@ namespace Mimiarte.Api.Controllers
             if (!texts.TryGetValue("fr", out var fr) || string.IsNullOrWhiteSpace(fr.Alt))
                 return BadRequest(new { message = "Le texte alternatif en français est obligatoire (accessibilité)." });
 
-            // Fichiers : enregistrés tels quels (aucune recompression, R051), nom GUID (cache long sûr).
+            // Fichiers : type, marque MP4 et dimensions lus dans le CONTENU ; métadonnées des images (EXIF, GPS…) retirées sans
+            // recompression (R051) ; nom GUID (cache long sûr).
             var saved = new List<string>();
-            async Task<(string? Url, string? Error)> Store(IFormFile? file, bool video)
+            async Task<(string? Url, string? Error, (int Width, int Height)? Size)> Store(IFormFile? file, bool video, int? browserWidth)
             {
-                if (file == null) return (null, null);
+                if (file == null) return (null, null, null);
                 var bytes = new byte[file.Length];
                 await using (var input = file.OpenReadStream()) await input.ReadExactlyAsync(bytes, Ct);
-                var ext = PromotionRules.DetectMedia(bytes.AsSpan(0, Math.Min(16, bytes.Length)));
-                if (PromotionRules.CheckMedia(ext, bytes.LongLength, video) is { } error) return (null, $"{file.FileName} : {error}");
-                var url = await _files.SavePublicFileAsync(bytes, "promotions", $"{Guid.NewGuid():N}{ext}", Ct);
+                var check = CheckUpload(bytes, video, browserWidth);
+                if (check.Error != null) return (null, $"{file.FileName} : {check.Error}", null);
+                var url = await _files.SavePublicFileAsync(check.Bytes!, "promotions", $"{Guid.NewGuid():N}{check.Extension}", Ct);
                 saved.Add(url);
-                return (url, null);
+                return (url, null, check.Size);
             }
 
-            var desktop = await Store(form.Desktop, kind == "video");
-            var mobile = await Store(form.Mobile, kind == "video");
-            var poster = await Store(form.Poster, false);
-            var mobilePoster = await Store(form.MobilePoster, false);
+            var desktop = await Store(form.Desktop, kind == "video", form.Width);
+            var mobile = await Store(form.Mobile, kind == "video", form.MobileWidth);
+            var poster = await Store(form.Poster, false, null);
+            var mobilePoster = await Store(form.MobilePoster, false, null);
             var firstError = new[] { desktop, mobile, poster, mobilePoster }.Select(x => x.Error).FirstOrDefault(x => x != null);
             if (firstError != null) { saved.ForEach(_files.DeleteImage); return BadRequest(new { message = firstError }); }
 
+            // Dimensions enregistrées : celles du fichier ; celles du navigateur seulement si le fichier ne les donne pas (vidéo).
             var oldFiles = new List<string?>();
-            if (desktop.Url != null || kind != visual.MediaKind) { oldFiles.Add(visual.DesktopUrl); visual.DesktopUrl = desktop.Url; visual.Width = form.Width; visual.Height = form.Height; }
-            if (mobile.Url != null || form.RemoveMobile || kind != visual.MediaKind) { oldFiles.Add(visual.MobileUrl); visual.MobileUrl = mobile.Url; visual.MobileWidth = form.MobileWidth; visual.MobileHeight = form.MobileHeight; }
+            if (desktop.Url != null || kind != visual.MediaKind) { oldFiles.Add(visual.DesktopUrl); visual.DesktopUrl = desktop.Url; visual.Width = desktop.Size?.Width ?? form.Width; visual.Height = desktop.Size?.Height ?? form.Height; }
+            if (mobile.Url != null || form.RemoveMobile || kind != visual.MediaKind) { oldFiles.Add(visual.MobileUrl); visual.MobileUrl = mobile.Url; visual.MobileWidth = mobile.Size?.Width ?? form.MobileWidth; visual.MobileHeight = mobile.Size?.Height ?? form.MobileHeight; }
             if (poster.Url != null || kind == "image") { oldFiles.Add(visual.PosterUrl); visual.PosterUrl = poster.Url; }
             if (mobilePoster.Url != null || kind == "image" || form.RemoveMobile) { oldFiles.Add(visual.MobilePosterUrl); visual.MobilePosterUrl = mobilePoster.Url; }
             visual.MediaKind = kind;
@@ -365,6 +367,33 @@ namespace Mimiarte.Api.Controllers
             => $"{o.Name} · {(o.Kind == DiscountKinds.Percent ? $"-{o.Value} %" : $"-{o.Value} €")} · {o.Target}" +
                (o.TargetKeys.Count > 0 ? $" ({string.Join(", ", o.TargetKeys.Take(10))})" : "") +
                $" · {(o.Enabled ? "allumée" : "éteinte")} · du {o.StartsAtUtc:yyyy-MM-dd HH:mm} au {o.EndsAtUtc:yyyy-MM-dd HH:mm} UTC";
+
+        /// <summary>
+        /// Contrôle d'un fichier de visuel par son contenu : type réel (HEIC, AVIF, MOV refusés avec leur nom), poids, largeur
+        /// d'au moins 600 px lue dans le fichier (images toujours ; vidéos MP4/WebM quand l'en-tête la donne) ET largeur envoyée
+        /// par le navigateur ; images rendues sans métadonnées (EXIF, GPS, XMP…), pixels compressés intacts.
+        /// </summary>
+        public static (byte[]? Bytes, string? Extension, (int Width, int Height)? Size, string? Error) CheckUpload(byte[] bytes, bool expectVideo, int? browserWidth)
+        {
+            var head = bytes.AsSpan(0, Math.Min(64, bytes.Length));
+            if (PromoMedia.FtypRefusal(head) is { } refused) return (null, null, null, refused);
+            var ext = PromotionRules.DetectMedia(head);
+            if (PromotionRules.CheckMedia(ext, bytes.LongLength, expectVideo) is { } error) return (null, null, null, error);
+            var output = bytes;
+            if (!PromotionRules.IsVideo(ext!))
+            {
+                var (clean, stripError) = PromoMedia.StripMetadata(bytes, ext!);
+                if (stripError != null) return (null, null, null, stripError);
+                output = clean!;
+            }
+            var size = PromoMedia.Dimensions(output, ext!);
+            if (size == null && !PromotionRules.IsVideo(ext!)) return (null, null, null, "Dimensions de l’image illisibles : exportez-la de nouveau (JPEG, PNG ou WebP).");
+            var width = size?.Width ?? browserWidth;
+            if (width is not > 0) return (null, null, null, "Dimensions du visuel inconnues : renvoyez le fichier.");
+            foreach (var w in new[] { size?.Width, browserWidth }.OfType<int>())
+                if (w < PromotionRules.MinWidth) return (null, null, null, $"Visuel trop petit ({w} px de large) : {PromotionRules.MinWidth} px au moins, 1920 conseillés.");
+            return (output, ext, size, null);
+        }
 
         /// <summary>Relevé du prix pratiqué (prix barré légal) ; une erreur est journalisée, jamais bloquante pour l'admin.</summary>
         private async Task RecordPrices()
