@@ -53,14 +53,27 @@ namespace Mimiarte.Api.Controllers
             return artwork == null ? NotFound(new { message = "Œuvre introuvable." }) : Ok(artwork);
         }
 
+        /// <summary>
+        /// Une seule œuvre, par son slug : la fiche du site la lit au lieu du catalogue entier (tâche 20261223-1240).
+        /// Cache : réponse publique (œuvre en ligne) = 60 s, variant selon la langue (textes traduits) ; réponse à un
+        /// administrateur (peut contenir un brouillon) et 404 = jamais gardées (une œuvre publiée juste après doit
+        /// apparaître tout de suite).
+        /// </summary>
         [HttpGet("slug/{slug}")]
         [SwaggerResponse(200, "Œuvre trouvée", typeof(ArtworkViewModel))]
         [SwaggerResponse(404, "Œuvre introuvable")]
         public async Task<IActionResult> GetArtworkBySlug(string slug)
         {
-            var artwork = await _artworkBuilder.GetArtworkBySlugAsync(slug, User.IsInRole(Roles.Admin));
-            if (artwork == null) return NotFound(new { message = "Œuvre introuvable." });
+            var admin = User.IsInRole(Roles.Admin);
+            var artwork = await _artworkBuilder.GetArtworkBySlugAsync(slug, admin);
+            if (artwork == null)
+            {
+                Response.Headers.CacheControl = ArtworkCache.NotFound;
+                return NotFound(new { code = "OEUVRE_INTROUVABLE", message = "Œuvre introuvable." });
+            }
             await LocalizeAsync(new List<ArtworkViewModel> { artwork });
+            Response.Headers.CacheControl = ArtworkCache.For(admin);
+            Response.Headers.Vary = "Accept-Language";
             return Ok(artwork);
         }
 
@@ -197,5 +210,16 @@ namespace Mimiarte.Api.Controllers
             OperationStatus.Conflict => Conflict(new { message = result.Message }),
             _ => BadRequest(new { message = result.Message }),
         };
+    }
+
+    /// <summary>En-têtes Cache-Control de GET /api/artworks/slug/{slug} (règle pure, testée).</summary>
+    public static class ArtworkCache
+    {
+        /// <summary>Un visiteur ne reçoit que des œuvres en ligne : gardée 60 s (un prix ou un texte modifié apparaît vite).</summary>
+        public const string Public = "public, max-age=60";
+        /// <summary>Un administrateur peut recevoir un brouillon : jamais gardé, ni par le navigateur ni par un relais.</summary>
+        public const string Private = "private, no-store";
+        public const string NotFound = "no-store";
+        public static string For(bool admin) => admin ? Private : Public;
     }
 }

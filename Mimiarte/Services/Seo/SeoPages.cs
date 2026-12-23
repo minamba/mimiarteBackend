@@ -44,7 +44,45 @@ namespace Mimiarte.Api.Services.Seo
 
         /// <summary>Ce qui est ajouté à la page HTML pour une adresse.</summary>
         public record Page(int Status, bool Index, string Title, string Description, string? Image, string? ImageAlt, string OgType,
-            string Body, IReadOnlyList<object> JsonLd, string? Price = null, string? OgTitle = null, string? OgDescription = null);
+            string Body, IReadOnlyList<object> JsonLd, string? Price = null, string? OgTitle = null, string? OgDescription = null,
+            HeroImage? Hero = null);
+
+        /// <summary>
+        /// Image principale d'une fiche d'œuvre (image LCP), annoncée dès le HTML par &lt;link rel="preload"&gt; (tâche
+        /// 20261223-1240) : le navigateur la télécharge sans attendre le JavaScript ni la réponse de l'Api.
+        /// Href, SrcSet et Sizes sont EXACTEMENT ceux de l'&lt;img&gt; de la fiche (front : FramedArt, mediaUrl, thumbnailSrcSet,
+        /// PDP_SIZES) : sinon le navigateur choisirait un autre fichier et téléchargerait l'image deux fois.
+        /// </summary>
+        public record HeroImage(string Href, string? SrcSet, string? Sizes);
+
+        /// <summary>
+        /// Largeur affichée du tableau sur la fiche : COPIE de PDP_SIZES (art_ia/src/lib/images/media.js). Les deux doivent
+        /// rester identiques (tests des deux côtés sur la même valeur littérale).
+        /// </summary>
+        public const string PdpSizes = "(max-width: 720px) 68vw, (max-width: 1120px) 34vw, (max-width: 1560px) 37vw, 580px";
+
+        /// <summary>
+        /// Même srcset que le site (front : thumbnailSrcSet) : vignettes 400 / 800 / 1200 par largeur croissante, puis
+        /// l'original s'il est plus large que la plus grande. Adresses relatives (/media/…), comme le site en production.
+        /// Aucune vignette : null (l'image garde son seul src).
+        /// </summary>
+        public static string? ThumbnailSrcSet(IEnumerable<ThumbnailViewModel>? thumbnails, string? imagePath, int? imageWidth)
+        {
+            var list = (thumbnails ?? Enumerable.Empty<ThumbnailViewModel>())
+                .Where(t => !string.IsNullOrEmpty(t.Url) && t.Width > 0).OrderBy(t => t.Width).ToList();
+            if (list.Count == 0) return null;
+            var parts = list.Select(t => $"{t.Url} {t.Width}w").ToList();
+            if (!string.IsNullOrEmpty(imagePath) && imageWidth > list[^1].Width) parts.Add($"{imagePath} {imageWidth}w");
+            return string.Join(", ", parts);
+        }
+
+        /// <summary>Image principale de la fiche (null sans image).</summary>
+        public static HeroImage? Hero(ArtworkViewModel art)
+        {
+            if (string.IsNullOrWhiteSpace(art.ImagePath)) return null;
+            var srcSet = ThumbnailSrcSet(art.ImageThumbnails, art.ImagePath, art.ImageWidth);
+            return new HeroImage(art.ImagePath, srcSet, srcSet == null ? null : PdpSizes);
+        }
 
         /// <summary>
         /// Image de partage du site (choix de l'utilisateur, 2026-12-16 : « aperçu.png », réduite en 1200 × 630 pour les
@@ -206,6 +244,7 @@ namespace Mimiarte.Api.Services.Seo
             var description = Clip(!string.IsNullOrWhiteSpace(art.Description) ? art.Description!
                 : Texts.T(lang, "{title} : tirage d’art ou toile, encadré et fabriqué à la demande par Mimiarte.", ("title", title)));
             var image = _urls.Media(art.ImagePath);
+            var hero = Hero(art);
             var url = Absolute($"/artworks/{art.Slug}", lang);
             // « À partir de » et lowPrice : plus petit prix réellement proposé (FromPrice, même calcul que l'offre), jamais le prix de base.
             var price = art.FromPrice?.ToString("0.00", CultureInfo.InvariantCulture);
@@ -251,7 +290,9 @@ namespace Mimiarte.Api.Services.Seo
                 .Append($"<h1>{E(title)}</h1>")
                 .Append(collection != null && art.CollectionSlug != null
                     ? $"<p><a href=\"{E(Href(lang, $"/collections/{art.CollectionSlug}"))}\">{E(Texts.T(lang, "Collection {name}", ("name", collection)))}</a></p>" : "")
-                .Append(image != null ? $"<img src=\"{E(image)}\" alt=\"{E(art.ImageAlt ?? title)}\" width=\"{art.ImageWidth}\" height=\"{art.ImageHeight}\">" : "")
+                // Même fichier que l'image de la fiche (et que le preload) : cette <img> est téléchargée même masquée
+                // (.js .seo-snap { display: none }) ; avant, c'était l'original pleine taille EN PLUS de la vignette.
+                .Append(hero != null ? $"<img src=\"{E(hero.Href)}\"{(hero.SrcSet != null ? $" srcset=\"{E(hero.SrcSet)}\" sizes=\"{E(hero.Sizes)}\"" : "")} alt=\"{E(art.ImageAlt ?? title)}\" width=\"{art.ImageWidth}\" height=\"{art.ImageHeight}\">" : "")
                 .Append(string.IsNullOrWhiteSpace(art.Description) ? "" : $"<p>{E(art.Description)}</p>")
                 .Append(art.FromPrice != null ? $"<p>{E(Texts.T(lang, "À partir de {price}", ("price", OrderEmails.Money((long)Math.Round(art.FromPrice.Value * 100), "EUR", lang))))}</p>" : "")
                 .Append(Section(Texts.T(lang, "Dans la même collection"), c.Artworks.Where(a => a.CollectionId == art.CollectionId && a.Id != art.Id)
@@ -262,7 +303,8 @@ namespace Mimiarte.Api.Services.Seo
                     (collection, $"/collections/{art.CollectionSlug}"), (title, $"/artworks/{art.Slug}"))
                 : Breadcrumb(lang, (Texts.T(lang, "Accueil"), "/"), (title, $"/artworks/{art.Slug}"));
             var pageTitle = collection != null ? $"{title} — {Texts.T(lang, "Collection {name}", ("name", collection))} · Mimiarte" : $"{title} · Mimiarte";
-            return new Page(200, true, pageTitle, description, image, art.ImageAlt ?? title, "product", body, new List<object> { product, crumbs }, price);
+            return new Page(200, true, pageTitle, description, image, art.ImageAlt ?? title, "product", body, new List<object> { product, crumbs }, price,
+                Hero: hero);
         }
 
         private Page Listing(string lang, SeoCatalog.Snapshot c, string title, string description, IEnumerable<ArtworkViewModel> works)
@@ -281,6 +323,11 @@ namespace Mimiarte.Api.Services.Seo
         public string Head(Page p, string lang, string rest)
         {
             var sb = new StringBuilder();
+            // En premier : l'image LCP de la fiche, priorité haute (imagesrcset/imagesizes = ceux de l'<img> de la page).
+            if (p.Hero is { } hero)
+                sb.Append($"<link rel=\"preload\" as=\"image\" href=\"{E(hero.Href)}\"")
+                  .Append(hero.SrcSet != null ? $" imagesrcset=\"{E(hero.SrcSet)}\" imagesizes=\"{E(hero.Sizes)}\"" : "")
+                  .Append(" fetchpriority=\"high\" data-seo>");
             sb.Append($"<title data-seo>{E(p.Title)}</title>");
             sb.Append($"<meta name=\"description\" content=\"{E(p.Description)}\" data-seo>");
             if (!p.Index) { sb.Append("<meta name=\"robots\" content=\"noindex, follow\" data-seo>"); return sb.ToString(); }
