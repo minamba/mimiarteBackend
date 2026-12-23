@@ -29,6 +29,8 @@ namespace Mimiarte.Dal.Entities
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public string Mention { get; set; } = string.Empty;
+        /// <summary>Mention traduite { "en": "…", "de": "…" } (migration AddPromotionsFinitions) ; absente = français.</summary>
+        public string MentionsJson { get; set; } = "{}";
         public string Kind { get; set; } = "percent";
         public decimal Value { get; set; }
         public string Target { get; set; } = "site";
@@ -110,6 +112,7 @@ namespace Mimiarte.Dal.Entities
                 e.Property(x => x.Id).HasColumnName("id");
                 e.Property(x => x.Name).HasMaxLength(120).IsRequired().HasColumnName("name");
                 e.Property(x => x.Mention).HasMaxLength(60).IsRequired().HasColumnName("mention");
+                e.Property(x => x.MentionsJson).HasColumnType("jsonb").IsRequired().HasDefaultValueSql("'{}'::jsonb").HasColumnName("mentions_json");
                 e.Property(x => x.Kind).HasMaxLength(10).IsRequired().HasColumnName("kind");
                 e.Property(x => x.Value).HasPrecision(10, 2).HasColumnName("value");
                 e.Property(x => x.Target).HasMaxLength(20).IsRequired().HasColumnName("target");

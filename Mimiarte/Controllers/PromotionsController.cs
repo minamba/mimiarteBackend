@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Security;
 using Mimiarte.Api.Services;
@@ -14,7 +15,8 @@ namespace Mimiarte.Api.Controllers
 {
     /// <summary>Offre saisie dans l'admin (dates en UTC, le front convertit l'heure de Paris).</summary>
     public sealed record PromoOfferBody(string? Name, string? Mention, string? Kind, decimal Value, string? Target,
-        List<string>? TargetKeys, DateTime? StartsAtUtc, DateTime? EndsAtUtc, bool Enabled, bool ShowCountdown);
+        List<string>? TargetKeys, DateTime? StartsAtUtc, DateTime? EndsAtUtc, bool Enabled, bool ShowCountdown,
+        Dictionary<string, string?>? Mentions = null);
 
     public sealed record PromoVisibilityBody(bool Visible);
 
@@ -53,10 +55,16 @@ namespace Mimiarte.Api.Controllers
         private readonly IOfferCalculator _offers;
         private readonly IFileStorageService _files;
         private readonly ILogger<PromotionsController> _logger;
+        private readonly IMemoryCache _cache;
+
+        /// <summary>Prix des cartes gardés 60 s (listes très consultées ; une offre allumée s'y voit en une minute au plus).</summary>
+        public static readonly TimeSpan CardsCache = TimeSpan.FromSeconds(60);
 
         public PromotionsController(IPromotionStore store, IPromotionPricingLoader pricing, IArtworkService artworks,
-            IOfferCalculator offers, IFileStorageService files, ILogger<PromotionsController> logger)
-        { _store = store; _pricing = pricing; _artworks = artworks; _offers = offers; _files = files; _logger = logger; }
+            IOfferCalculator offers, IFileStorageService files, ILogger<PromotionsController> logger, IMemoryCache cache)
+        { _store = store; _pricing = pricing; _artworks = artworks; _offers = offers; _files = files; _logger = logger; _cache = cache; }
+
+        private static string Lang(string? lang) => Languages.Contains(lang ?? "") ? lang! : "fr";
 
         private string Who => User.Identity?.Name ?? User.FindFirst("email")?.Value ?? "admin";
         private CancellationToken Ct => HttpContext.RequestAborted;
@@ -77,15 +85,16 @@ namespace Mimiarte.Api.Controllers
             return Ok(new
             {
                 visual = visual == null ? null : PublicVisual(visual, lang),
-                countdown = countdown == null ? null : new { countdown.Mention, endsAt = countdown.EndsAtUtc },
-                offers = offers.Select(o => new { o.Id, o.Mention, o.Target, o.TargetKeys }),
+                countdown = countdown == null ? null : new { mention = PromotionRules.MentionFor(countdown.Mention, countdown.Mentions, Lang(lang)), endsAt = countdown.EndsAtUtc },
+                offers = offers.Select(o => new { o.Id, mention = PromotionRules.MentionFor(o.Mention, o.Mentions, Lang(lang)), o.Target, o.TargetKeys }),
             });
         }
 
         /// <summary>Fiche œuvre : prix remisé de chaque combinaison (prix barré seulement s'il est légal).</summary>
         [HttpGet("api/promotions/artworks/{slug}")]
-        public async Task<IActionResult> ArtworkPrices(string slug)
+        public async Task<IActionResult> ArtworkPrices(string slug, [FromQuery] string? lang)
         {
+            var l = Lang(lang);
             var artwork = int.TryParse(slug, out var id) ? await _artworks.GetArtworkByIdAsync(id) : await _artworks.GetArtworkBySlugAsync(slug);
             if (artwork == null || !artwork.IsOnSite) return NotFound(new { message = "Œuvre introuvable." });
             var offer = (await _offers.LoadAsync()).Build(artwork);
@@ -94,14 +103,45 @@ namespace Mimiarte.Api.Controllers
             var first = prices.FirstOrDefault().d;
             return Ok(new
             {
-                mention = first?.Mention,
+                mention = first?.MentionIn(l),
                 endsAt = prices.Where(x => x.d!.ShowCountdown).Select(x => x.d!.EndsAtUtc).Min(),
                 prices = prices.Select(x => new
                 {
                     x.p.Support, x.p.Size, x.p.Frame, x.p.Mat,
-                    original = x.p.Price, price = x.d!.Price, reference = x.d.ReferencePrice, mention = x.d.Mention,
+                    original = x.p.Price, price = x.d!.Price, reference = x.d.ReferencePrice, mention = x.d.MentionIn(l),
                 }),
             });
+        }
+
+        /// <summary>
+        /// Cartes des listes (collections, œuvres) : « à partir de » remisé de chaque œuvre et de chaque collection touchée par une
+        /// offre en vigueur. reference = prix barré LÉGAL de la variante la moins chère (null = mention seule, pas de prix barré).
+        /// Les œuvres et collections absentes gardent leur prix normal.
+        /// </summary>
+        [HttpGet("api/promotions/cards")]
+        public async Task<IActionResult> Cards([FromQuery] string? lang)
+        {
+            var l = Lang(lang);
+            var result = await _cache.GetOrCreateAsync($"promotions:cards:{l}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = CardsCache;
+                var artworks = (await _artworks.GetArtworksAsync(null, false)).Where(a => a.IsOnSite).ToList();
+                var promos = await _pricing.LoadAsync(artworks.Select(a => a.Id).ToList(), Ct);
+                if (promos.ActiveOffers.Count == 0) return new { artworks = new List<object>(), collections = new List<object>() };
+                var context = await _offers.LoadAsync();
+                var variants = artworks.Select(a => (a, prices: context.Build(a).Prices.Select(p => (p.Price, promos.Apply(a, p))).ToList())).ToList();
+                object View(int id, CardPromo c) => new { id, price = c.Price, reference = c.ReferencePrice, mention = c.Discount.MentionIn(l) };
+                return new
+                {
+                    artworks = variants.Select(x => (x.a.Id, card: PromotionRules.CardPrice(x.prices)))
+                        .Where(x => x.card != null).Select(x => View(x.Id, x.card!)).ToList(),
+                    collections = variants.GroupBy(x => x.a.CollectionId)
+                        .Select(g => (id: g.Key, card: PromotionRules.CardPrice(g.SelectMany(x => x.prices))))
+                        .Where(x => x.card != null).Select(x => View(x.id, x.card!)).ToList(),
+                };
+            });
+            Response.Headers.CacheControl = "no-cache";
+            return Ok(result);
         }
 
         // ================================================================== admin
@@ -306,8 +346,11 @@ namespace Mimiarte.Api.Controllers
             var keys = target == OfferTargets.Site ? new List<string>()
                 : (b.TargetKeys ?? new()).Select(k => k?.Trim() ?? "").Where(k => k.Length is > 0 and <= 60).Distinct().Take(500).ToList();
             var activated = b.Enabled ? (previous is { Enabled: true } ? previous.ActivatedAtUtc : DateTime.UtcNow) : null;
+            // Mentions traduites : clés « en », « de » seulement (une autre clé est refusée par Validate) ; vide = français.
+            var mentions = (b.Mentions ?? new()).Where(m => !string.IsNullOrWhiteSpace(m.Value))
+                .ToDictionary(m => m.Key.Trim().ToLowerInvariant(), m => m.Value!.Trim());
             return new PromoOffer(id, b.Name?.Trim() ?? "", b.Mention?.Trim() ?? "", b.Kind ?? "", b.Value, target, keys,
-                Utc(b.StartsAtUtc), Utc(b.EndsAtUtc), b.Enabled, b.ShowCountdown, activated);
+                Utc(b.StartsAtUtc), Utc(b.EndsAtUtc), b.Enabled, b.ShowCountdown, activated, mentions);
         }
 
         private static DateTime? Utc(DateTime? d) => d is null ? null : d.Value.Kind == DateTimeKind.Utc ? d : d.Value.ToUniversalTime();
@@ -333,7 +376,7 @@ namespace Mimiarte.Api.Controllers
 
         private static object PublicVisual(PromoVisualData v, string? lang)
         {
-            var l = Languages.Contains(lang ?? "") ? lang! : "fr";
+            var l = Lang(lang);
             v.Texts.TryGetValue("fr", out var fr);
             v.Texts.TryGetValue(l, out var t);
             return new

@@ -338,6 +338,10 @@ namespace Mimiarte.Dal.Repositories
             Quantity = i.Quantity,
             UnitPriceCents = i.UnitPriceCents,
             EstimatedCostCents = i.EstimatedCostCents,
+            PromoOfferId = i.PromoOfferId,
+            PromoName = i.PromoName,
+            PromoMention = i.PromoMention,
+            PromoDiscountCents = i.PromoDiscountCents,
         };
 
         private static OrderEvent ToEntity(OrderEventModel e, DateTime fallback) => new()
@@ -424,6 +428,10 @@ namespace Mimiarte.Dal.Repositories
                 Quantity = i.Quantity,
                 UnitPriceCents = i.UnitPriceCents,
                 EstimatedCostCents = i.EstimatedCostCents,
+                PromoOfferId = i.PromoOfferId,
+                PromoName = i.PromoName,
+                PromoMention = i.PromoMention,
+                PromoDiscountCents = i.PromoDiscountCents,
             }).ToList(),
             Events = e.Events.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Select(x => new OrderEventModel
             {

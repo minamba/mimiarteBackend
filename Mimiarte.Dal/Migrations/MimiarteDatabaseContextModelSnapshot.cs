@@ -2120,6 +2120,24 @@ namespace Mimiarte.Dal.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("order_id");
 
+                    b.Property<long?>("PromoDiscountCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("promo_discount_cents");
+
+                    b.Property<string>("PromoMention")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("promo_mention");
+
+                    b.Property<string>("PromoName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("promo_name");
+
+                    b.Property<int?>("PromoOfferId")
+                        .HasColumnType("integer")
+                        .HasColumnName("promo_offer_id");
+
                     b.Property<int>("Quantity")
                         .HasColumnType("integer")
                         .HasColumnName("quantity");
@@ -2428,6 +2446,13 @@ namespace Mimiarte.Dal.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)")
                         .HasColumnName("mention");
+
+                    b.Property<string>("MentionsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("mentions_json")
+                        .HasDefaultValueSql("'{}'::jsonb");
 
                     b.Property<string>("Name")
                         .IsRequired()

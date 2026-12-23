@@ -92,7 +92,13 @@ namespace Mimiarte.Api.Services.Orders
             if (line.Item is not { } item) return line;
             var price = offer.Prices.FirstOrDefault(p => p.Support == item.Support && p.Size == item.Size && p.Frame == item.Frame && p.Mat == item.Mat);
             if (price == null || promos.Apply(artwork, price) is not { } promo) return line;
+            var before = item.UnitPriceCents;
             item.UnitPriceCents = (long)Math.Round(promo.Price * 100m, MidpointRounding.AwayFromZero);
+            // L'offre est gardée dans la ligne de commande (admin, e-mail) : id, nom, mention (français ; la langue de la commande la remplace à la création), remise d'un exemplaire.
+            item.PromoOfferId = promo.OfferId;
+            item.PromoName = promo.OfferName;
+            item.PromoMention = promo.Mention;
+            item.PromoDiscountCents = before - item.UnitPriceCents;
             return line with { Promo = promo };
         }
 

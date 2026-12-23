@@ -90,8 +90,17 @@ namespace Mimiarte.Api.Services.Orders
             var lang = L(o);
             return string.Concat(o.Items.Select(i => EmailService.Row(
                 $"{titles?.GetValueOrDefault(i.ArtworkId) ?? i.ArtworkTitle}{(i.Quantity > 1 ? $" × {i.Quantity}" : "")}",
-                $"{Texts.Label(lang, i.FinishLabel)} · {i.SizeLabel} — {Money(i.LineTotalCents, o.Currency, lang)}")));
+                $"{Texts.Label(lang, i.FinishLabel)} · {i.SizeLabel}{PromoSuffix(i)} — {Money(i.LineTotalCents, o.Currency, lang)}")));
         }
+
+        /// <summary>Mention de l'offre appliquée (déjà dans la langue de la commande ; EmailService.Row encode) : « · Offre d’hiver ».</summary>
+        public static string PromoSuffix(OrderItem i)
+            => string.IsNullOrWhiteSpace(i.PromoMention) ? "" : $" · {i.PromoMention}";
+
+        /// <summary>Notification interne : offre, nom interne et remise d'un exemplaire (« · Offre « Hiver » −21,80 € / ex. »).</summary>
+        public static string PromoInternal(OrderItem i, string currency)
+            => i.PromoOfferId is null ? ""
+                : $" · Offre « {i.PromoName ?? i.PromoMention} » (n° {i.PromoOfferId}) −{Money(i.PromoDiscountCents ?? 0, currency)} / ex.";
 
         private static string Address(Order o)
             => string.Join(", ", new[] { o.RecipientName, o.ShippingCompany, o.AddressLine1, o.AddressLine2, $"{o.PostalCode} {o.City}", o.Country }.Where(s => !string.IsNullOrWhiteSpace(s)));
@@ -229,7 +238,7 @@ namespace Mimiarte.Api.Services.Orders
             var rows = EmailService.Row("Client", $"{o.FullName} — {o.Email}")
                 + string.Concat(o.Items.Select(i => EmailService.Row(
                     $"{i.ArtworkTitle}{(i.Quantity > 1 ? $" × {i.Quantity}" : "")}",
-                    $"{i.FinishLabel} · {i.SizeLabel} — {Money(i.LineTotalCents, o.Currency)}")))
+                    $"{i.FinishLabel} · {i.SizeLabel}{PromoInternal(i, o.Currency)} — {Money(i.LineTotalCents, o.Currency)}")))
                 + EmailService.Row("Total", Money(o.TotalCents, o.Currency))
                 + EmailService.Row("Paiement", o.PaymentMode == PaymentModes.Test ? "Paiement de TEST (simulé)" : "Stripe")
                 + EmailService.RowLink("Admin", $"{urls.Site}/admin/orders/{o.Id}", "Ouvrir la commande");

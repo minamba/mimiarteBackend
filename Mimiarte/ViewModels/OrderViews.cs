@@ -27,6 +27,15 @@ namespace Mimiarte.Api.ViewModels
             quantity = i.Quantity,
             unitPrice = Eur(i.UnitPriceCents),
             lineTotal = Eur(i.LineTotalCents),
+            // Offre appliquée à l'achat (null = prix sans remise) ; unitPrice est déjà le prix remisé.
+            promo = i.PromoOfferId is null ? null : new
+            {
+                offerId = i.PromoOfferId,
+                name = i.PromoName,
+                mention = i.PromoMention,
+                discountUnit = Eur(i.PromoDiscountCents ?? 0),
+                originalUnitPrice = Eur(i.UnitPriceCents + (i.PromoDiscountCents ?? 0)),
+            },
         }).ToList();
 
         /// <summary>Adresse de livraison copiée dans la commande (destinataire, société).</summary>

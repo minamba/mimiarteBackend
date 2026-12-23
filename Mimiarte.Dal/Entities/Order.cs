@@ -84,6 +84,10 @@
         public int Quantity { get; set; }
         public long UnitPriceCents { get; set; }
         public long EstimatedCostCents { get; set; }
+        public int? PromoOfferId { get; set; }
+        public string? PromoName { get; set; }
+        public string? PromoMention { get; set; }
+        public long? PromoDiscountCents { get; set; }
 
         public virtual Order? Order { get; set; }
     }

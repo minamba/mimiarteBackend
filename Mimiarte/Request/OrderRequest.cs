@@ -19,6 +19,9 @@ namespace Mimiarte.Api.Request
 
         /// <summary>Pays de livraison choisi (ISO 2 lettres), facultatif : frais et délai calculés pour ce pays.</summary>
         public string? Country { get; set; }
+
+        /// <summary>Langue du site (mention des offres) ; absente = français.</summary>
+        public string? Language { get; set; }
     }
 
     /// <summary>

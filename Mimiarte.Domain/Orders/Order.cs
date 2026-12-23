@@ -146,6 +146,15 @@
         /// <summary>Coût fournisseur estimé (HT, livraison comprise) d'un exemplaire : usage interne (marge).</summary>
         public long EstimatedCostCents { get; set; }
 
+        // Offre appliquée (Admin · Promotions), figée à l'achat ; null = prix sans remise.
+        public int? PromoOfferId { get; set; }
+        /// <summary>Nom interne de l'offre (admin).</summary>
+        public string? PromoName { get; set; }
+        /// <summary>Mention affichée au client, dans la langue de la commande (e-mail).</summary>
+        public string? PromoMention { get; set; }
+        /// <summary>Remise d'UN exemplaire, en centimes (prix avant remise = UnitPriceCents + PromoDiscountCents).</summary>
+        public long? PromoDiscountCents { get; set; }
+
         public long LineTotalCents => UnitPriceCents * Quantity;
     }
 

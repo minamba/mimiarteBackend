@@ -19,10 +19,14 @@ namespace Mimiarte.Domain.Promotions
         public static readonly IReadOnlyList<string> All = new[] { Site, Collections, Artworks, Supports, Sizes };
     }
 
-    /// <summary>Une offre (remise) telle que réglée dans l'admin · Promotions.</summary>
+    /// <summary>
+    /// Une offre (remise) telle que réglée dans l'admin · Promotions. Mention = texte français (obligatoire) ;
+    /// Mentions = traductions facultatives (« en », « de ») : vide = repli sur le français.
+    /// </summary>
     public sealed record PromoOffer(
         int Id, string Name, string Mention, string Kind, decimal Value, string Target, IReadOnlyList<string> TargetKeys,
-        DateTime? StartsAtUtc, DateTime? EndsAtUtc, bool Enabled, bool ShowCountdown, DateTime? ActivatedAtUtc);
+        DateTime? StartsAtUtc, DateTime? EndsAtUtc, bool Enabled, bool ShowCountdown, DateTime? ActivatedAtUtc,
+        IReadOnlyDictionary<string, string>? Mentions = null);
 
     /// <summary>Ce qu'on sait d'une ligne de prix pour savoir si une offre la vise.</summary>
     public sealed record PromoLine(int ArtworkId, int CollectionId, string Support, string Size);
@@ -37,7 +41,14 @@ namespace Mimiarte.Domain.Promotions
     /// </summary>
     public sealed record AppliedDiscount(
         int OfferId, string Mention, decimal OriginalPrice, decimal Price, decimal? ReferencePrice,
-        DateTime? EndsAtUtc, bool ShowCountdown);
+        DateTime? EndsAtUtc, bool ShowCountdown, string OfferName = "", IReadOnlyDictionary<string, string>? Mentions = null)
+    {
+        /// <summary>Mention dans la langue demandée (vide ou absente = français).</summary>
+        public string MentionIn(string? lang) => PromotionRules.MentionFor(Mention, Mentions, lang);
+    }
+
+    /// <summary>« À partir de » remisé d'une carte : prix de la variante la moins chère, son prix barré légal (null = aucun) et l'offre.</summary>
+    public sealed record CardPromo(decimal Price, decimal? ReferencePrice, AppliedDiscount Discount);
 
     /// <summary>Visuel promo de l'accueil (à la place du héros).</summary>
     public sealed record PromoVisual(int Id, bool IsShown, bool IsVisible, DateTime? StartsAtUtc, DateTime? EndsAtUtc);
@@ -53,6 +64,13 @@ namespace Mimiarte.Domain.Promotions
 
         public const decimal MaxPercent = 90m;
 
+        /// <summary>Langues où la mention d'une offre peut être traduite (le français est la mention elle-même).</summary>
+        public static readonly IReadOnlyList<string> MentionLanguages = new[] { "en", "de" };
+
+        /// <summary>Mention à afficher dans une langue : la traduction si elle est saisie, sinon le français.</summary>
+        public static string MentionFor(string mention, IReadOnlyDictionary<string, string>? mentions, string? lang)
+            => lang is not null && mentions is not null && mentions.TryGetValue(lang, out var t) && !string.IsNullOrWhiteSpace(t) ? t : mention;
+
         /// <summary>Contrôle de saisie d'une offre ; null = valide, sinon le message exact pour l'admin.</summary>
         public static string? Validate(PromoOffer offer)
         {
@@ -60,6 +78,11 @@ namespace Mimiarte.Domain.Promotions
             if (offer.Name.Length > 120) return "Le nom de l’offre dépasse 120 caractères.";
             if (string.IsNullOrWhiteSpace(offer.Mention)) return "La mention affichée est obligatoire (ex. « Offre d’hiver »).";
             if (offer.Mention.Length > 60) return "La mention dépasse 60 caractères.";
+            foreach (var (lang, text) in offer.Mentions ?? new Dictionary<string, string>())
+            {
+                if (!MentionLanguages.Contains(lang)) return $"Langue de mention inconnue : {lang}.";
+                if (text.Length > 60) return $"La mention ({lang.ToUpperInvariant()}) dépasse 60 caractères.";
+            }
             if (!DiscountKinds.All.Contains(offer.Kind)) return "Type de remise inconnu.";
             if (offer.Value <= 0) return "La remise doit être supérieure à zéro.";
             if (offer.Kind == DiscountKinds.Percent && offer.Value > MaxPercent) return $"La remise ne peut pas dépasser {MaxPercent} %.";
@@ -137,7 +160,25 @@ namespace Mimiarte.Domain.Promotions
             decimal? reference = DiscountStart(best.Offer) is { } start ? ReferencePrice(history, start) : null;
             if (reference is { } r && r <= best.Price) reference = null;   // aucune « fausse remise » affichée
             return new AppliedDiscount(best.Offer.Id, best.Offer.Mention, price, best.Price, reference,
-                best.Offer.EndsAtUtc, best.Offer.ShowCountdown && best.Offer.EndsAtUtc is not null);
+                best.Offer.EndsAtUtc, best.Offer.ShowCountdown && best.Offer.EndsAtUtc is not null, best.Offer.Name, best.Offer.Mentions);
+        }
+
+        /// <summary>
+        /// Carte d'une liste : le prix final le plus bas parmi les variantes (remisé ou non). Si cette variante n'est pas remisée,
+        /// la carte garde son prix normal (null). Le prix barré est celui de CETTE variante, seulement s'il est légal.
+        /// </summary>
+        public static CardPromo? CardPrice(IEnumerable<(decimal Original, AppliedDiscount? Discount)> variants)
+        {
+            (decimal Final, AppliedDiscount? Discount)? best = null;
+            foreach (var (original, discount) in variants)
+            {
+                if (original <= 0) continue;
+                var final = discount?.Price ?? original;
+                // À prix final égal, la variante remisée l'emporte (la carte montre l'offre).
+                if (best is null || final < best.Value.Final || (final == best.Value.Final && discount != null && best.Value.Discount == null))
+                    best = (final, discount);
+            }
+            return best is { Discount: { } d } b ? new CardPromo(b.Final, d.ReferencePrice, d) : null;
         }
 
         /// <summary>Visuel affiché sur l'accueil : celui « affiché à la place », visible et dans ses dates ; sinon null (héros normal).</summary>

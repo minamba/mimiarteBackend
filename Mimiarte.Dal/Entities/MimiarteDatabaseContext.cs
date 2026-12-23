@@ -492,6 +492,11 @@ namespace Mimiarte.Dal.Entities
                 entity.Property(e => e.Quantity).HasColumnName("quantity");
                 entity.Property(e => e.UnitPriceCents).HasColumnName("unit_price_cents");
                 entity.Property(e => e.EstimatedCostCents).HasColumnName("estimated_cost_cents");
+                // Offre appliquée (migration AddPromotionsFinitions : 4 colonnes NULLABLES, lignes existantes inchangées).
+                entity.Property(e => e.PromoOfferId).HasColumnName("promo_offer_id");
+                entity.Property(e => e.PromoName).HasMaxLength(120).HasColumnName("promo_name");
+                entity.Property(e => e.PromoMention).HasMaxLength(60).HasColumnName("promo_mention");
+                entity.Property(e => e.PromoDiscountCents).HasColumnName("promo_discount_cents");
 
                 entity.HasIndex(e => e.OrderId);
                 entity.HasIndex(e => e.ArtworkId);

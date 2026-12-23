@@ -79,6 +79,8 @@ namespace Mimiarte.Dal.Repositories
             if (row is null) { row = new PromoOfferRow { CreatedAtUtc = now }; _db.PromoOffers.Add(row); }
             row.Name = offer.Name.Trim();
             row.Mention = offer.Mention.Trim();
+            row.MentionsJson = JsonSerializer.Serialize((offer.Mentions ?? new Dictionary<string, string>())
+                .Where(m => !string.IsNullOrWhiteSpace(m.Value)).ToDictionary(m => m.Key, m => m.Value.Trim()));
             row.Kind = offer.Kind;
             row.Value = offer.Value;
             row.Target = offer.Target;
@@ -140,7 +142,8 @@ namespace Mimiarte.Dal.Repositories
         private static PromoOffer ToModel(PromoOfferRow r) => new(
             r.Id, r.Name, r.Mention, r.Kind, r.Value, r.Target,
             JsonSerializer.Deserialize<List<string>>(r.TargetKeysJson) ?? new List<string>(),
-            r.StartsAtUtc, r.EndsAtUtc, r.Enabled, r.ShowCountdown, r.ActivatedAtUtc);
+            r.StartsAtUtc, r.EndsAtUtc, r.Enabled, r.ShowCountdown, r.ActivatedAtUtc,
+            JsonSerializer.Deserialize<Dictionary<string, string>>(string.IsNullOrWhiteSpace(r.MentionsJson) ? "{}" : r.MentionsJson) ?? new Dictionary<string, string>());
 
         private static DateTime Utc(DateTime d) => d.Kind == DateTimeKind.Utc ? d : DateTime.SpecifyKind(d, DateTimeKind.Utc);
         private static DateTime? Utc(DateTime? d) => d is null ? null : Utc(d.Value);

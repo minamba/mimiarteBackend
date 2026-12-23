@@ -216,7 +216,7 @@ namespace Mimiarte.Api.Services.Orders
                     unitPrice = p.Item == null ? (decimal?)null : p.Item.UnitPriceCents / 100m,
                     lineTotal = p.Item == null ? (decimal?)null : p.Item.LineTotalCents / 100m,
                     // Offre (Admin · Promotions) : prix barré = prix le plus bas des 30 jours (null = pas de prix barré, mention seule).
-                    promoMention = p.Promo?.Mention,
+                    promoMention = p.Promo?.MentionIn(Mimiarte.Domain.Translations.SiteLanguages.Normalize(request.Language)),
                     referenceUnitPrice = p.Promo?.ReferencePrice,
                     promoEndsAt = p.Promo?.ShowCountdown == true ? p.Promo.EndsAtUtc : null,
                 }),
@@ -307,6 +307,8 @@ namespace Mimiarte.Api.Services.Orders
             }
 
             var items = priced.Select(p => p.Item!).ToList();
+            var orderLanguage = Mimiarte.Domain.Translations.SiteLanguages.Normalize(request.Language);
+            foreach (var p in priced.Where(p => p.Promo != null)) p.Item!.PromoMention = p.Promo!.MentionIn(orderLanguage);
             var subtotal = items.Sum(i => i.LineTotalCents);
             // Frais de livraison de la zone du pays (France : offerte, son coût est compris dans le prix des œuvres).
             var shippingQuote = await ShippingForAsync(shipping.Country, items);
@@ -320,7 +322,7 @@ namespace Mimiarte.Api.Services.Orders
                 FirstName = request.FirstName.Trim(),
                 LastName = request.LastName.Trim(),
                 Phone = Clean(request.Phone) ?? shipping.Phone,
-                Language = Mimiarte.Domain.Translations.SiteLanguages.Normalize(request.Language),
+                Language = orderLanguage,
                 SubtotalCents = subtotal,
                 ShippingCents = shippingQuote.FeeCents,
                 TotalCents = subtotal + shippingQuote.FeeCents,
