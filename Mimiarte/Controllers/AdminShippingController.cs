@@ -86,11 +86,22 @@ namespace Mimiarte.Api.Controllers
             return Ok(new
             {
                 rates = rates.Select(View),
-                tiers = ShippingTiers.All.Select(t => new { tier = t, label = ShippingTiers.Label(t) }),
+                families = ShippingTiers.Families.Select(t => new { family = t, label = ShippingTiers.FamilyLabel(t) }),
                 ruleKinds = ShippingRuleKinds.All,
                 imports = imports.Select(i => new { i.Id, i.CreatedAt, i.Trigger, i.Status, i.Actor, i.Applied, i.Held, i.Unchanged, i.Message }),
                 maxAutoIncreasePercent = ShippingImportPlanner.MaxAutoIncreasePercent,
+                maxDecreasePercent = ShippingImportPlanner.MaxDecreasePercent,
+                nonEuDefault = _service.NonEuDefault() is var d ? new { ruleKind = d.NonEuRuleKind, ruleValue = d.NonEuRuleValue, roundCents = d.NonEuRoundCents } : null,
             });
+        }
+
+        [HttpPost("non-eu-rule")]
+        [SwaggerResponse(200, "Règle appliquée à toutes les lignes hors UE (nombre de lignes modifiées)")]
+        [SwaggerResponse(400, "Saisie invalide (message)")]
+        public async Task<IActionResult> NonEuRule([FromBody] ShippingRateUpdate rule)
+        {
+            var (count, error) = await _service.ApplyNonEuRuleAsync(rule, Actor());
+            return error != null ? BadRequest(new { message = error }) : Ok(new { updated = count });
         }
 
         [HttpGet("history")]

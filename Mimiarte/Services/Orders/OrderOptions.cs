@@ -28,8 +28,14 @@ namespace Mimiarte.Api.Services.Orders
         /// <summary>Zones retenues (configuration nettoyée, sinon grille par défaut).</summary>
         public IReadOnlyList<Mimiarte.Domain.Orders.ShippingZone> Zones() => Mimiarte.Domain.Orders.ShippingRules.Effective(ShippingZones);
 
-        /// <summary>Pays livrés (ISO 2 lettres, majuscules), dérivés des zones.</summary>
-        public IReadOnlyList<string> Countries() => Mimiarte.Domain.Orders.ShippingRules.Countries(Zones());
+        /// <summary>Pays des zones (UE et Monaco) : ceux ouverts tant que la table des tarifs de l'admin est vide.</summary>
+        public IReadOnlyList<string> ZoneCountries() => Mimiarte.Domain.Orders.ShippingRules.Countries(Zones());
+
+        /// <summary>
+        /// Pays acceptés pour une adresse et lus dans les grilles Printumo : zones + pays hors UE livrés par Printumo. Un pays
+        /// hors UE sans tarif chargé est refusé par le calcul des frais (panier et commande), jamais facturé au forfait.
+        /// </summary>
+        public IReadOnlyList<string> Countries() => ZoneCountries().Concat(Mimiarte.Domain.Orders.ShippingRules.NonEuPrintumoCountries).Distinct().ToList();
 
         /// <summary>Relecture des statuts chez le fabricant (rattrape les notifications perdues).</summary>
         public int SyncIntervalMinutes { get; set; } = 60;   // Printumo conseille une relecture par heure (fabrication en quelques jours)

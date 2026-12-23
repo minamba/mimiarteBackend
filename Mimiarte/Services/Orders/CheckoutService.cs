@@ -100,6 +100,13 @@ namespace Mimiarte.Api.Services.Orders
         /// <summary>Frais de livraison calculés côté serveur (seule source pour le panier, la commande et Stripe).</summary>
         public record ShippingCalc(bool Available, long FeeCents, bool Duties, string? Error, object? ZoneView);
 
+        /// <summary>Pays proposés au client : ceux qui ont un tarif actif dans l'admin, sinon les zones (UE et Monaco).</summary>
+        public async Task<IReadOnlyList<string>> DeliverableCountriesAsync()
+        {
+            var rates = (await RatesAsync()).Where(r => r.Enabled).Select(r => r.Country).Distinct().ToList();
+            return rates.Count > 0 ? rates.OrderBy(c => c == "FR" ? 0 : 1).ThenBy(c => c, StringComparer.Ordinal).ToList() : _options.Value.ZoneCountries();
+        }
+
         private async Task<IReadOnlyList<ShippingRate>> RatesAsync()
             => _shippingRates == null ? Array.Empty<ShippingRate>() : await _shippingRates.GetAllAsync();
 
@@ -144,9 +151,17 @@ namespace Mimiarte.Api.Services.Orders
                         maxDays = g.Max(r => r.MaxDays),
                         dutiesNotice = g.Any(r => r.DutiesNotice),
                         canvas = g.Any(r => ShippingTiers.IsCanvas(r.Tier)),
-                        tiers = g.OrderBy(r => ShippingTiers.All.ToList().IndexOf(r.Tier)).Select(r => new
+                        // Une ligne par famille (toile, toile encadrée, papier roulé, papier encadré) : prix de la plus
+                        // petite à la plus grande taille vendue ; le détail par taille est dans « sizes ».
+                        tiers = g.GroupBy(r => ShippingTiers.Family(r.Tier)).OrderBy(f => ShippingTiers.Families.ToList().IndexOf(f.Key)).Select(f => new
                         {
-                            tier = r.Tier, label = ShippingTiers.Label(r.Tier), price = r.PriceCents / 100m, additional = r.AdditionalPriceCents / 100m,
+                            tier = f.Key, label = ShippingTiers.FamilyLabel(f.Key),
+                            price = f.Min(r => r.PriceCents) / 100m, priceMax = f.Max(r => r.PriceCents) / 100m,
+                            additional = f.Min(r => r.AdditionalPriceCents) / 100m, additionalMax = f.Max(r => r.AdditionalPriceCents) / 100m,
+                            sizes = f.OrderBy(r => ShippingTiers.SortKey(r.Tier)).Select(r => new
+                            {
+                                tier = r.Tier, label = ShippingTiers.Label(r.Tier), price = r.PriceCents / 100m, additional = r.AdditionalPriceCents / 100m,
+                            }),
                         }),
                     }).ToList();
             }
@@ -218,7 +233,7 @@ namespace Mimiarte.Api.Services.Orders
                 siteMode = mode,
                 siteMessage = site?.Message,
                 paymentMode = PaymentMode,
-                shippingCountries = Countries,
+                shippingCountries = await DeliverableCountriesAsync(),
                 maxQuantity = max,
             };
         }

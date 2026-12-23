@@ -42,26 +42,34 @@ namespace Mimiarte.Domain.Orders
         public const string DutiesText = "Droits de douane et taxes locales éventuels à la charge du destinataire.";
 
         /// <summary>
-        /// Grille proposée (23/12/2026) quand la configuration n'a pas de zones. Pays = ceux que Printumo livre pour les
-        /// DEUX supports (toile et papier) d'après sa page publique https://printumo.com/shipping relevée le 23/12/2026,
-        /// plus Monaco (déjà ouvert). France, UE et Monaco : offerte, 3 à 7 jours ouvrés (délai des CGV, inchangé). Hors UE :
-        /// tarif Printumo « premier exemplaire » des petits et moyens formats, arrondi ; délais de Printumo (3-5 j en moyenne) élargis.
+        /// Zones utilisées tant que la table des tarifs par pays (admin « Livraison ») est VIDE, c'est-à-dire juste après la
+        /// mise en production : France, UE et Monaco seulement, livraison offerte, 3 à 8 jours ouvrés (décision de Min's du
+        /// 23/12/2026 12:38). Correction Omar du 23/12/2026 : aucun pays hors UE n'est ouvert par une zone forfaitaire (les
+        /// forfaits 15 € / 25 € étaient sous le coût Printumo, jusqu'à 295 €) ; un pays hors UE ne s'ouvre qu'après un
+        /// chargement Printumo appliqué, avec un coût par taille vendue.
         /// </summary>
         public static IReadOnlyList<ShippingZone> DefaultZones { get; } = new List<ShippingZone>
         {
-            new() { Code = "FR", Label = "France métropolitaine", Countries = new() { "FR" }, FirstItemCents = 0, AdditionalItemCents = 0, MinDays = 3, MaxDays = 7 },
+            new() { Code = "FR", Label = "France métropolitaine", Countries = new() { "FR" }, FirstItemCents = 0, AdditionalItemCents = 0, MinDays = 3, MaxDays = 8 },
             new()
             {
                 Code = "UE", Label = "Union européenne et Monaco",
                 Countries = new() { "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MC", "NL", "PL", "PT", "RO", "SE", "SI", "SK" },
-                FirstItemCents = 0, AdditionalItemCents = 0, MinDays = 3, MaxDays = 7,
+                FirstItemCents = 0, AdditionalItemCents = 0, MinDays = 3, MaxDays = 8,
             },
-            new() { Code = "EUROPE-HORS-UE", Label = "Suisse, Norvège, Royaume-Uni", Countries = new() { "CH", "NO", "GB" }, FirstItemCents = 1500, AdditionalItemCents = 500, MinDays = 4, MaxDays = 8, DutiesNotice = true },
-            new() { Code = "AMERIQUE-DU-NORD", Label = "États-Unis et Canada", Countries = new() { "US", "CA" }, FirstItemCents = 2500, AdditionalItemCents = 1000, MinDays = 4, MaxDays = 10, DutiesNotice = true },
-            new() { Code = "OCEANIE", Label = "Australie", Countries = new() { "AU" }, FirstItemCents = 2500, AdditionalItemCents = 1000, MinDays = 5, MaxDays = 12, DutiesNotice = true },
         };
 
-        /// <summary>Zones retenues : celles de la configuration (nettoyées), sinon la grille par défaut.</summary>
+        /// <summary>
+        /// Pays hors UE que Printumo livre pour les deux supports (page publique https://printumo.com/shipping, relevée le
+        /// 23/12/2026) : ils ne s'ouvrent qu'avec des tarifs chargés dans l'admin. Sert à filtrer les grilles CSV et à accepter
+        /// une adresse (c'est le calcul des frais qui refuse un pays sans tarif).
+        /// </summary>
+        public static readonly IReadOnlyList<string> NonEuPrintumoCountries = new[] { "CH", "NO", "GB", "US", "CA", "AU" };
+
+        /// <summary>
+        /// Zones retenues : celles de la configuration (nettoyées), sinon la grille par défaut. Les pays hors UE et hors Monaco
+        /// d'une zone configurée sont IGNORÉS : hors UE, seuls les tarifs par taille de l'admin font foi.
+        /// </summary>
         public static IReadOnlyList<ShippingZone> Effective(IEnumerable<ShippingZone>? configured)
         {
             var zones = (configured ?? Enumerable.Empty<ShippingZone>())
@@ -70,13 +78,14 @@ namespace Mimiarte.Domain.Orders
                 {
                     Code = z.Code.Trim(),
                     Label = z.Label.Trim(),
-                    Countries = z.Countries.Select(c => c.Trim().ToUpperInvariant()).Where(c => c.Length == 2).Distinct().ToList(),
+                    Countries = z.Countries.Select(c => c.Trim().ToUpperInvariant()).Where(c => c.Length == 2 && ShippingImportPlanner.EuAndMonaco.Contains(c)).Distinct().ToList(),
                     FirstItemCents = Math.Max(0, z.FirstItemCents),
                     AdditionalItemCents = Math.Max(0, z.AdditionalItemCents),
                     MinDays = Math.Max(0, z.MinDays),
                     MaxDays = Math.Max(Math.Max(0, z.MinDays), z.MaxDays),
                     DutiesNotice = z.DutiesNotice,
                 })
+                .Where(z => z.Countries.Count > 0)
                 .ToList();
             return zones.Count > 0 ? zones : DefaultZones;
         }

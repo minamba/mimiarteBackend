@@ -26,6 +26,8 @@
   <ItemGroup>
     <!-- Le VRAI JSON de L'Hémicycle (listes fermées des réglages, import) : lu par les tests, jamais recopié. -->
     <None Include="..\Mimiarte\Exhibitions\exposition-defaut.json" Link="Exhibitions\exposition-defaut.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Grilles de port Printumo COMPLÈTES relevées le 23/12/2026 (https://printumo.com/shipping/download, publiques). -->
+    <None Include="Orders\Fixtures\*.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -22,7 +22,7 @@ namespace Mimiarte.Dal.Migrations
                     actor = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                     source = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     country = table.Column<string>(type: "character varying(2)", maxLength: 2, nullable: false),
-                    tier = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    tier = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
                     field = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
                     old_value = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
                     new_value = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true)
@@ -59,7 +59,7 @@ namespace Mimiarte.Dal.Migrations
                 columns: table => new
                 {
                     country = table.Column<string>(type: "character varying(2)", maxLength: 2, nullable: false),
-                    tier = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    tier = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
                     cost_cents = table.Column<int>(type: "integer", nullable: false),
                     cost_additional_cents = table.Column<int>(type: "integer", nullable: false),
                     rule_kind = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),

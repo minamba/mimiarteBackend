@@ -4,39 +4,64 @@ using System.Text.RegularExpressions;
 namespace Mimiarte.Domain.Orders
 {
     /// <summary>
-    /// Paliers de livraison : les frais Printumo dépendent du support et de la taille. Un palier regroupe les tailles
-    /// vendues dont le grand côté est proche ; le coût d'un palier = le plus cher de ses tailles (on ne perd jamais d'argent).
+    /// Clé de tarif = UNE taille réellement vendue (correction Omar du 23/12/2026 : plus de paliers regroupés, qui
+    /// gonflaient les prix) : support, encadré ou non, taille « grand x petit » en cm. Exemples : « toile-70x50 »,
+    /// « toile-cadre-70x50 », « papier-84.1x59.4 », « papier-cadre-70x50 ». Les grilles de Printumo distinguent toile nue
+    /// et toile encadrée, papier roulé et papier encadré : chaque cas a son coût.
     /// </summary>
     public static class ShippingTiers
     {
-        public const string ToileS = "toile-s", ToileM = "toile-m", ToileL = "toile-l";
-        public const string Papier = "papier";
-        public const string CadreT1 = "cadre-t1", CadreT2 = "cadre-t2", CadreT3 = "cadre-t3", CadreT4 = "cadre-t4";
+        public const string Toile = "toile", ToileCadre = "toile-cadre", Papier = "papier", PapierCadre = "papier-cadre";
 
-        public static readonly IReadOnlyList<string> All = new[] { ToileS, ToileM, ToileL, Papier, CadreT1, CadreT2, CadreT3, CadreT4 };
+        /// <summary>Familles, dans l'ordre d'affichage.</summary>
+        public static readonly IReadOnlyList<string> Families = new[] { Toile, ToileCadre, Papier, PapierCadre };
 
-        public static string Label(string tier) => tier switch
+        public static string FamilyLabel(string family) => family switch
         {
-            ToileS => "Toile S (≤ 50 cm)",
-            ToileM => "Toile M (≤ 80 cm)",
-            ToileL => "Toile L (> 80 cm)",
+            Toile => "Toile",
+            ToileCadre => "Toile encadrée",
             Papier => "Papier roulé",
-            CadreT1 => "Papier encadré T1 (≤ 40 cm)",
-            CadreT2 => "Papier encadré T2 (≤ 60 cm)",
-            CadreT3 => "Papier encadré T3 (≤ 90 cm)",
-            CadreT4 => "Papier encadré T4 (> 90 cm)",
-            _ => tier,
+            PapierCadre => "Papier encadré",
+            _ => family,
         };
 
-        public static bool IsCanvas(string tier) => tier.StartsWith("toile", StringComparison.Ordinal);
+        private static readonly Regex KeyPattern = new(@"^(toile-cadre|toile|papier-cadre|papier)-(\d+(?:\.\d+)?x\d+(?:\.\d+)?)$", RegexOptions.Compiled);
 
-        /// <summary>Palier d'un article : support « toile » ou « papier », grand côté en cm, encadré ou non.</summary>
-        public static string For(string support, double longestCm, bool framed)
+        public static string Key(string support, bool framed, string sizeCode)
         {
-            if (string.Equals(support, "toile", StringComparison.OrdinalIgnoreCase))
-                return longestCm <= 50 ? ToileS : longestCm <= 80 ? ToileM : ToileL;
-            if (!framed) return Papier;
-            return longestCm <= 40 ? CadreT1 : longestCm <= 60 ? CadreT2 : longestCm <= 90 ? CadreT3 : CadreT4;
+            var canvas = string.Equals(support, "toile", StringComparison.OrdinalIgnoreCase);
+            return $"{(canvas ? Toile : Papier)}{(framed ? "-cadre" : "")}-{SizeCode(sizeCode)}";
+        }
+
+        /// <summary>Famille d'une clé (« toile-cadre ») ; la clé elle-même si elle n'est pas reconnue.</summary>
+        public static string Family(string tier)
+        {
+            var m = KeyPattern.Match(tier ?? string.Empty);
+            return m.Success ? m.Groups[1].Value : tier ?? string.Empty;
+        }
+
+        /// <summary>Taille « 70x50 » d'une clé ; null si la clé n'est pas reconnue.</summary>
+        public static string? Size(string tier)
+        {
+            var m = KeyPattern.Match(tier ?? string.Empty);
+            return m.Success ? m.Groups[2].Value : null;
+        }
+
+        public static string Label(string tier)
+        {
+            var size = Size(tier);
+            return size == null ? tier : $"{FamilyLabel(Family(tier))} {size.Replace("x", " × ")} cm";
+        }
+
+        public static bool IsCanvas(string tier) => tier.StartsWith(Toile, StringComparison.Ordinal);
+
+        /// <summary>Ordre d'affichage : famille, puis grand côté, puis petit côté.</summary>
+        public static (int, double, double) SortKey(string tier)
+        {
+            var size = Size(tier) ?? "0x0";
+            var parts = size.Split('x');
+            var family = Families.ToList().IndexOf(Family(tier));
+            return (family < 0 ? 99 : family, double.Parse(parts[0], CultureInfo.InvariantCulture), double.Parse(parts[1], CultureInfo.InvariantCulture));
         }
 
         private static readonly Regex SizePattern = new(@"^\s*([\d.]+)\s*x\s*([\d.]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -44,20 +69,34 @@ namespace Mimiarte.Domain.Orders
         /// <summary>Grand côté (cm) d'un code de taille « 70x50 » ou d'un libellé « 50 x 70 cm » ; null si illisible.</summary>
         public static double? LongestCm(string? size)
         {
+            var d = Dimensions(size);
+            return d == null ? null : Math.Max(d.Value.A, d.Value.B);
+        }
+
+        private static (double A, double B)? Dimensions(string? size)
+        {
             var m = SizePattern.Match(size ?? string.Empty);
             if (!m.Success) return null;
             if (!double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var a)) return null;
             if (!double.TryParse(m.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var b)) return null;
-            return Math.Max(a, b);
+            return (a, b);
         }
 
-        /// <summary>Palier d'une ligne de commande (frame « aucun » ou vide = non encadré) ; null si la taille est illisible.</summary>
+        /// <summary>« 50 x 70 cm / 20 x 28″ » ou « 50x70 » → « 70x50 » (grand côté d'abord, même forme que PricingEngine.SizeCode) ; texte inchangé si illisible.</summary>
+        public static string SizeCode(string label)
+        {
+            var d = Dimensions(label);
+            if (d == null) return label;
+            static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+            return $"{N(Math.Max(d.Value.A, d.Value.B))}x{N(Math.Min(d.Value.A, d.Value.B))}";
+        }
+
+        /// <summary>Clé d'une ligne de commande (cadre « aucun » ou vide = non encadré) ; null si la taille est illisible.</summary>
         public static string? ForLine(string support, string size, string? frame)
         {
-            var longest = LongestCm(size);
-            if (longest == null) return null;
+            if (Dimensions(size) == null) return null;
             var framed = !string.IsNullOrWhiteSpace(frame) && !string.Equals(frame, "aucun", StringComparison.OrdinalIgnoreCase);
-            return For(support, longest.Value, framed);
+            return Key(support, framed, size);
         }
     }
 
@@ -196,11 +235,46 @@ namespace Mimiarte.Domain.Orders
     /// <summary>Coût relevé chez Printumo pour un pays et un palier.</summary>
     public record ShippingCost(string Country, string Tier, int FirstCents, int AdditionalCents);
 
+    /// <summary>
+    /// Règle donnée aux NOUVELLES lignes hors UE (réglage Orders:ShippingRates:NonEu…). Par défaut (choix du directeur du
+    /// 23/12/2026, à confirmer par Min's) : le port Printumo est facturé TTC et MimiArte ne récupère pas la TVA, donc
+    /// prix client = coût HT × 1,20 arrondi à l'euro supérieur (marge-pourcent 20, arrondi 100 centimes).
+    /// </summary>
+    public record ShippingDefaults(string NonEuRuleKind, decimal NonEuRuleValue, int NonEuRoundCents)
+    {
+        public static readonly ShippingDefaults Standard = new(ShippingRuleKinds.MargePourcent, 20m, 100);
+    }
+
     /// <summary>Plan d'import et application (pur, testé).</summary>
     public static class ShippingImportPlanner
     {
         /// <summary>Au-delà de cette hausse, la mise à jour automatique n'applique pas la ligne.</summary>
         public const decimal MaxAutoIncreasePercent = 20m;
+
+        /// <summary>Au-delà de cette baisse, la ligne passe « à valider » (bouton ET mise à jour automatique) : grille suspecte.</summary>
+        public const decimal MaxDecreasePercent = 50m;
+
+        /// <summary>
+        /// Délais annoncés des nouvelles lignes (jours ouvrés après expédition). UE et Monaco : 3 à 8 (décision de Min's du
+        /// 23/12/2026 12:38) ; hors UE : délais de la grille proposée le 23/12 (modifiables dans l'admin).
+        /// </summary>
+        public static (int Min, int Max) DefaultDelay(string country) => country switch
+        {
+            "CH" or "NO" or "GB" => (4, 8),
+            "US" or "CA" => (4, 10),
+            "AU" => (5, 12),
+            _ when EuAndMonaco.Contains(country) => (3, 8),
+            _ => (5, 12),
+        };
+
+        /// <summary>Raison de mettre une ligne « à valider » quel que soit le déclencheur (null = rien de suspect).</summary>
+        public static string? SuspectReason(int? oldCost, int newCost)
+        {
+            if (newCost <= 0) return "coût à 0 € (grille suspecte)";
+            if (oldCost is > 0 && (oldCost.Value - newCost) * 100m / oldCost.Value > MaxDecreasePercent)
+                return $"baisse de {Math.Round((oldCost.Value - newCost) * 100m / oldCost.Value, 1).ToString(CultureInfo.InvariantCulture)} % (plus de 50 %)";
+            return null;
+        }
 
         public static readonly IReadOnlySet<string> EuAndMonaco = new HashSet<string>
         {
@@ -208,7 +282,8 @@ namespace Mimiarte.Domain.Orders
             "NL", "PL", "PT", "RO", "SE", "SI", "SK", "MC",
         };
 
-        public static List<ShippingPlanLine> Plan(IReadOnlyList<ShippingRate> current, IReadOnlyList<ShippingCost> imported, bool automatic)
+        public static List<ShippingPlanLine> Plan(IReadOnlyList<ShippingRate> current, IReadOnlyList<ShippingCost> imported, bool automatic,
+            ShippingDefaults? defaults = null)
         {
             var now = current.ToDictionary(r => (r.Country, r.Tier));
             var next = imported.GroupBy(c => (c.Country, c.Tier)).ToDictionary(g => g.Key, g => g.First());
@@ -217,9 +292,11 @@ namespace Mimiarte.Domain.Orders
             {
                 if (!now.TryGetValue(key, out var rate))
                 {
-                    var fresh = NewRate(cost, DateTime.MinValue, "");
+                    var fresh = NewRate(cost, DateTime.MinValue, "", defaults);
+                    var suspect = SuspectReason(null, cost.FirstCents);
+                    var holdNew = suspect != null || automatic;
                     lines.Add(new ShippingPlanLine(key.Country, key.Tier, ShippingChangeKind.New, null, cost.FirstCents, null, cost.AdditionalCents,
-                        null, fresh.PriceCents, automatic, automatic ? "nouveau pays ou palier" : null));
+                        null, fresh.PriceCents, holdNew, suspect ?? (automatic ? "nouveau pays ou taille" : null)));
                     continue;
                 }
                 if (rate.CostCents == cost.FirstCents && rate.CostAdditionalCents == cost.AdditionalCents)
@@ -233,10 +310,10 @@ namespace Mimiarte.Domain.Orders
                 probe.CostAdditionalCents = cost.AdditionalCents;
                 ShippingPricing.Reprice(probe);
                 var increase = rate.CostCents > 0 ? (cost.FirstCents - rate.CostCents) * 100m / rate.CostCents : (cost.FirstCents > 0 ? 100m : 0m);
-                var hold = automatic && increase > MaxAutoIncreasePercent;
+                var reason = SuspectReason(rate.CostCents, cost.FirstCents)
+                    ?? (automatic && increase > MaxAutoIncreasePercent ? $"hausse de {Math.Round(increase, 1).ToString(CultureInfo.InvariantCulture)} % (plus de 20 %)" : null);
                 lines.Add(new ShippingPlanLine(key.Country, key.Tier, ShippingChangeKind.Updated, rate.CostCents, cost.FirstCents,
-                    rate.CostAdditionalCents, cost.AdditionalCents, rate.PriceCents, probe.PriceCents, hold,
-                    hold ? $"hausse de {Math.Round(increase, 1).ToString(CultureInfo.InvariantCulture)} % (plus de 20 %)" : null));
+                    rate.CostAdditionalCents, cost.AdditionalCents, rate.PriceCents, probe.PriceCents, reason != null, reason));
             }
             foreach (var rate in current.Where(r => !next.ContainsKey((r.Country, r.Tier)) && r.Enabled).OrderBy(r => r.Country).ThenBy(r => r.Tier))
             {
@@ -246,17 +323,21 @@ namespace Mimiarte.Domain.Orders
             return lines;
         }
 
-        /// <summary>Nouvelle ligne : règle par défaut « offerte » dans l'UE et à Monaco, sinon coût arrondi à l'euro supérieur.</summary>
-        public static ShippingRate NewRate(ShippingCost cost, DateTime at, string actor)
+        /// <summary>
+        /// Nouvelle ligne : « offerte » dans l'UE et à Monaco ; hors UE, la règle <paramref name="defaults"/> (par défaut
+        /// coût HT × 1,20 arrondi à l'euro supérieur, voir <see cref="ShippingDefaults.Standard"/>).
+        /// </summary>
+        public static ShippingRate NewRate(ShippingCost cost, DateTime at, string actor, ShippingDefaults? defaults = null)
         {
-            var zone = ShippingRules.ZoneFor(ShippingRules.DefaultZones, cost.Country);
+            var d = defaults ?? ShippingDefaults.Standard;
             var eu = EuAndMonaco.Contains(cost.Country);
+            var (min, max) = DefaultDelay(cost.Country);
             var rate = new ShippingRate
             {
                 Country = cost.Country, Tier = cost.Tier,
                 CostCents = cost.FirstCents, CostAdditionalCents = cost.AdditionalCents,
-                RuleKind = eu ? ShippingRuleKinds.Offerte : ShippingRuleKinds.MargeEuros, RuleValue = 0, RoundCents = eu ? 0 : 100,
-                MinDays = zone?.MinDays ?? 5, MaxDays = zone?.MaxDays ?? 12, DutiesNotice = !eu,
+                RuleKind = eu ? ShippingRuleKinds.Offerte : d.NonEuRuleKind, RuleValue = eu ? 0 : d.NonEuRuleValue, RoundCents = eu ? 0 : d.NonEuRoundCents,
+                MinDays = min, MaxDays = max, DutiesNotice = !eu,
                 Enabled = true, UpdatedAt = at, UpdatedBy = actor,
             };
             ShippingPricing.Reprice(rate);
@@ -268,7 +349,7 @@ namespace Mimiarte.Domain.Orders
         /// toucher au prix (nouveau pays : créé désactivé). Une ligne « offerte » le reste toujours (la règle n'est jamais changée).
         /// </summary>
         public static (List<ShippingRate> Rates, List<ShippingRateChange> Changes) Apply(IReadOnlyList<ShippingRate> current,
-            IReadOnlyList<ShippingPlanLine> plan, DateTime at, string actor, string source)
+            IReadOnlyList<ShippingPlanLine> plan, DateTime at, string actor, string source, ShippingDefaults? defaults = null)
         {
             var rates = current.Select(r => r.Clone()).ToDictionary(r => (r.Country, r.Tier));
             var changes = new List<ShippingRateChange>();
@@ -285,7 +366,7 @@ namespace Mimiarte.Domain.Orders
                 switch (l.Kind)
                 {
                     case ShippingChangeKind.New:
-                        var fresh = NewRate(new ShippingCost(l.Country, l.Tier, l.NewCost ?? 0, l.NewAdditional ?? 0), at, actor);
+                        var fresh = NewRate(new ShippingCost(l.Country, l.Tier, l.NewCost ?? 0, l.NewAdditional ?? 0), at, actor, defaults);
                         if (l.Held) { fresh.Enabled = false; fresh.PendingReason = l.HoldReason; fresh.PendingCostCents = fresh.CostCents; fresh.PendingCostAdditionalCents = fresh.CostAdditionalCents; }
                         rates[key] = fresh;
                         Log(l.Country, l.Tier, l.Held ? "à valider" : "création", null, $"coût {Euros(fresh.CostCents)}, prix {Euros(fresh.PriceCents)}");

@@ -25,56 +25,59 @@ namespace Mimiarte.Domain.Tests.Orders
         }
 
         [Fact]
-        public void France_inchangee_offerte_3_a_7_jours()
+        public void France_offerte_3_a_8_jours()   // décision de Min's du 23/12/2026 12:38 : UE 3 à 8 jours ouvrés
         {
             var q = ShippingRules.Quote(Defaults, "fr", 1)!;
             Assert.Equal("FR", q.Zone.Code);
             Assert.True(q.Free);
-            Assert.Equal((3, 7), (q.Zone.MinDays, q.Zone.MaxDays));
+            Assert.Equal((3, 8), (q.Zone.MinDays, q.Zone.MaxDays));
+            Assert.All(Defaults, z => Assert.Equal((3, 8), (z.MinDays, z.MaxDays)));
         }
 
         [Theory]
-        [InlineData("DE", 0, false)]
-        [InlineData("AT", 0, false)]
-        [InlineData("CH", 1500, true)]
-        [InlineData("GB", 1500, true)]
-        [InlineData("US", 2500, true)]
-        [InlineData("CA", 2500, true)]
-        public void Frais_et_mention_douane_par_zone(string country, long fee, bool duties)
+        [InlineData("DE")]
+        [InlineData("AT")]
+        [InlineData("SK")]
+        public void UE_offerte_sans_mention_douane(string country)
         {
             var q = ShippingRules.Quote(Defaults, country, 1)!;
-            Assert.Equal(fee, q.FeeCents);
-            Assert.Equal(duties, q.Zone.DutiesNotice);
+            Assert.Equal(0, q.FeeCents);
+            Assert.False(q.Zone.DutiesNotice);
         }
 
-        [Fact]
-        public void Exemplaires_suivants_ajoutent_le_supplement()
-        {
-            Assert.Equal(1500 + 2 * 500, ShippingRules.Quote(Defaults, "CH", 3)!.FeeCents);
-            Assert.Equal(2500, ShippingRules.Quote(Defaults, "US", 0)!.FeeCents);   // 0 exemplaire compté comme 1
-        }
-
+        // Correction Omar du 23/12/2026 : table des tarifs vide (juste après la MEP) = UE et Monaco seulement. Les anciens
+        // forfaits (CH/NO/GB 15 €, US/CA 25 €) étaient sous le coût Printumo (jusqu'à 295 € pour une toile 150 × 120 vers les US).
         [Theory]
-        [InlineData("AE")]   // Printumo livre, mais pas de code postal (exigé par Printumo) : à décider par Min's
-        [InlineData("NZ")]   // Printumo : formats manquants (toile et papier)
-        [InlineData("JP")]   // non livré par Printumo
+        [InlineData("CH")]
+        [InlineData("NO")]
+        [InlineData("GB")]
+        [InlineData("US")]
+        [InlineData("CA")]
+        [InlineData("AU")]
+        [InlineData("AE")]
+        [InlineData("NZ")]
+        [InlineData("JP")]
+        [InlineData("MT")]   // UE, mais Printumo n'y livre pas
         [InlineData("")]
         [InlineData(null)]
-        public void Pays_non_livres(string? country)
+        public void Hors_UE_jamais_ouvert_par_une_zone(string? country)
             => Assert.Null(ShippingRules.Quote(Defaults, country, 1));
 
         [Fact]
-        public void Configuration_nettoyee_et_premiere_zone_gagnante()
+        public void Zone_configuree_hors_UE_ignoree_premiere_zone_gagnante()
         {
             var zones = ShippingRules.Effective(new List<ShippingZone>
             {
-                new() { Code = " A ", Countries = new() { " fr ", "ch" }, FirstItemCents = -5, MinDays = 5, MaxDays = 2 },
-                new() { Code = "B", Countries = new() { "CH" }, FirstItemCents = 999 },
+                new() { Code = " A ", Countries = new() { " fr ", "ch", "de" }, FirstItemCents = -5, MinDays = 5, MaxDays = 2 },
+                new() { Code = "B", Countries = new() { "DE" }, FirstItemCents = 999 },
+                new() { Code = "US", Countries = new() { "US", "CA" }, FirstItemCents = 2500 },   // ignorée entièrement
                 new() { Code = "vide", Countries = new() },
             });
             Assert.Equal(2, zones.Count);
-            Assert.Equal(new[] { "FR", "CH" }, ShippingRules.Countries(zones));
-            var q = ShippingRules.Quote(zones, "CH", 1)!;
+            Assert.Equal(new[] { "FR", "DE" }, ShippingRules.Countries(zones));
+            Assert.Null(ShippingRules.Quote(zones, "CH", 1));
+            Assert.Null(ShippingRules.Quote(zones, "US", 1));
+            var q = ShippingRules.Quote(zones, "DE", 1)!;
             Assert.Equal("A", q.Zone.Code);
             Assert.Equal(0, q.FeeCents);
             Assert.Equal(5, q.Zone.MaxDays);
@@ -83,9 +86,10 @@ namespace Mimiarte.Domain.Tests.Orders
         [Fact]
         public void Tous_les_pays_livres_sont_connus_des_adresses()
         {
-            foreach (var c in ShippingRules.Countries(Defaults))
+            foreach (var c in ShippingRules.Countries(Defaults).Concat(ShippingRules.NonEuPrintumoCountries))
                 Assert.True(AddressRules.KnownCountries.ContainsKey(c), c);
-            Assert.Equal(33, ShippingRules.Countries(Defaults).Count);
+            Assert.Equal(27, ShippingRules.Countries(Defaults).Count);   // FR + 25 pays de l'UE (sans MT) + MC
+            Assert.Equal(33, ShippingRules.Countries(Defaults).Concat(ShippingRules.NonEuPrintumoCountries).Distinct().Count());
         }
 
         [Theory]

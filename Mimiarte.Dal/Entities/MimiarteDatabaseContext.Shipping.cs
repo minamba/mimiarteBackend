@@ -23,7 +23,7 @@ namespace Mimiarte.Dal.Entities
                 entity.HasKey(e => new { e.Country, e.Tier });
                 entity.Ignore(e => e.Free);
                 entity.Property(e => e.Country).HasMaxLength(2).HasColumnName("country");
-                entity.Property(e => e.Tier).HasMaxLength(20).HasColumnName("tier");
+                entity.Property(e => e.Tier).HasMaxLength(40).HasColumnName("tier");
                 entity.Property(e => e.CostCents).HasColumnName("cost_cents");
                 entity.Property(e => e.CostAdditionalCents).HasColumnName("cost_additional_cents");
                 entity.Property(e => e.RuleKind).HasMaxLength(20).IsRequired().HasColumnName("rule_kind");
@@ -52,7 +52,7 @@ namespace Mimiarte.Dal.Entities
                 entity.Property(e => e.Actor).HasMaxLength(200).IsRequired().HasColumnName("actor");
                 entity.Property(e => e.Source).HasMaxLength(20).IsRequired().HasColumnName("source");
                 entity.Property(e => e.Country).HasMaxLength(2).IsRequired().HasColumnName("country");
-                entity.Property(e => e.Tier).HasMaxLength(20).IsRequired().HasColumnName("tier");
+                entity.Property(e => e.Tier).HasMaxLength(40).IsRequired().HasColumnName("tier");
                 entity.Property(e => e.Field).HasMaxLength(40).IsRequired().HasColumnName("field");
                 entity.Property(e => e.OldValue).HasMaxLength(300).HasColumnName("old_value");
                 entity.Property(e => e.NewValue).HasMaxLength(300).HasColumnName("new_value");

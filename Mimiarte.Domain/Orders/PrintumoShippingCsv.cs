@@ -9,7 +9,11 @@ namespace Mimiarte.Domain.Orders
     public record PrintumoShippingFile(string Support, bool Framed, string Csv);
 
     /// <summary>Résultat de la lecture des grilles : coûts par pays et palier, ou erreur claire (rien ne doit être modifié).</summary>
-    public record PrintumoShippingParse(IReadOnlyList<ShippingCost> Costs, string? Error, IReadOnlyList<string> IgnoredDestinations);
+    public record PrintumoShippingParse(IReadOnlyList<ShippingCost> Costs, string? Error, IReadOnlyList<string> IgnoredDestinations)
+    {
+        /// <summary>Remarques pour l'aperçu (taille vendue absente de la grille et coût repris d'une taille plus grande…).</summary>
+        public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
+    }
 
     /// <summary>
     /// Lecture des grilles CSV publiques de port Printumo (https://printumo.com/shipping/download?currency=EUR&amp;framed=…&amp;id=…&amp;market=…),
@@ -44,9 +48,14 @@ namespace Mimiarte.Domain.Orders
         private static readonly Regex Money = new(@"^\D*?(\d+(?:\.\d{1,2})?)$", RegexOptions.Compiled);
 
         /// <summary>
-        /// Lit les fichiers et regroupe par pays et palier (le plus cher des tailles du palier). <paramref name="allowedCountries"/> :
-        /// pays que le site sait livrer (adresses, codes postaux) ; les autres destinations sont ignorées et listées.
+        /// Lit les fichiers et donne UN coût par pays et par taille vendue (clé <see cref="ShippingTiers.Key"/>), toile nue,
+        /// toile encadrée, papier roulé et papier encadré séparément : c'est exactement le tarif de Printumo, y compris ses
+        /// paliers propres aux États-Unis et au Canada. Une destination à plusieurs zones (Canada, Australie) : la plus chère
+        /// (l'adresse exacte n'est pas connue au panier ; on ne vend jamais sous le coût). Deux formes de même taille : la plus chère.
+        /// <paramref name="allowedCountries"/> : pays que le site sait livrer ; les autres destinations sont ignorées et listées.
         /// <paramref name="soldSizes"/> (facultatif) : tailles vendues par support (« 70x50 ») ; les autres tailles sont ignorées.
+        /// Une taille vendue absente d'une grille reprend le coût de la plus petite taille plus grande de la même grille
+        /// (noté dans <see cref="PrintumoShippingParse.Notes"/>) ; s'il n'y en a pas, elle reste sans tarif (non livrable).
         /// </summary>
         public static PrintumoShippingParse Parse(IReadOnlyList<PrintumoShippingFile> files, IReadOnlyCollection<string> allowedCountries,
             IReadOnlyDictionary<string, IReadOnlySet<string>>? soldSizes = null)
@@ -54,17 +63,20 @@ namespace Mimiarte.Domain.Orders
             var allowed = new HashSet<string>(allowedCountries.Select(c => c.ToUpperInvariant()));
             var best = new Dictionary<(string, string), (int First, int Add)>();
             var ignored = new SortedSet<string>(StringComparer.Ordinal);
+            var notes = new List<string>();
             if (files.Count == 0) return Fail("Aucune grille téléchargée.");
 
             foreach (var file in files)
             {
-                var text = (file.Csv ?? string.Empty).TrimStart('﻿');
+                var text = (file.Csv ?? string.Empty).TrimStart('\uFEFF');
                 var rows = text.Replace("\r\n", "\n").Split('\n').Where(l => l.Trim().Length > 0).ToList();
                 if (rows.Count < 2) return Fail($"Grille {file.Support}{(file.Framed ? " encadrée" : "")} vide.");
                 if (!string.Equals(rows[0].Trim(), ExpectedHeader, StringComparison.Ordinal))
                     return Fail($"Format inattendu de la grille {file.Support}{(file.Framed ? " encadrée" : "")} : en-tête « {Short(rows[0])} ».");
                 HashSet<string>? sizes = null;
-                if (soldSizes != null && soldSizes.TryGetValue(file.Support, out var s)) sizes = new HashSet<string>(s);
+                if (soldSizes != null && soldSizes.TryGetValue(file.Support, out var s)) sizes = new HashSet<string>(s.Select(ShippingTiers.SizeCode));
+                // Coûts de TOUTES les tailles de la grille, par pays (pour reprendre une taille vendue absente).
+                var all = new Dictionary<(string Country, string Size), (int First, int Add)>();
 
                 for (var i = 1; i < rows.Count; i++)
                 {
@@ -74,7 +86,6 @@ namespace Mimiarte.Domain.Orders
                     if (longest == null) return Fail($"Format inattendu (ligne {i + 1} : taille « {Short(cells[1])} » illisible).");
                     if (!TryCents(cells[4], out var first) || !TryCents(cells[5], out var add))
                         return Fail($"Format inattendu (ligne {i + 1} : montant « {Short(cells[4])} » / « {Short(cells[5])} » illisible).");
-                    if (sizes != null && !sizes.Contains(SizeCode(cells[1]))) continue;
 
                     var destination = cells[2].Trim();
                     IEnumerable<string> codes;
@@ -82,20 +93,36 @@ namespace Mimiarte.Domain.Orders
                     else if (Countries.TryGetValue(destination, out var code)) codes = new[] { code };
                     else { ignored.Add(destination); continue; }
 
-                    var tier = ShippingTiers.For(file.Support, longest.Value, file.Framed);
+                    var size = ShippingTiers.SizeCode(cells[1]);
                     var expanded = codes.Count() > 1;   // « European Union » : les pays de l'UE non livrés par le site ne sont pas listés
                     foreach (var cc in codes)
                     {
                         if (!allowed.Contains(cc)) { if (!expanded) ignored.Add(cc); continue; }
-                        var key = (cc, tier);
-                        best[key] = best.TryGetValue(key, out var b) ? (Math.Max(b.First, first), Math.Max(b.Add, add)) : (first, add);
+                        var key = (cc, size);
+                        all[key] = all.TryGetValue(key, out var b) ? (Math.Max(b.First, first), Math.Max(b.Add, add)) : (first, add);
+                    }
+                }
+
+                foreach (var cc in all.Keys.Select(k => k.Country).Distinct())
+                {
+                    var listed = all.Where(kv => kv.Key.Country == cc).ToDictionary(kv => kv.Key.Size, kv => kv.Value);
+                    foreach (var size in sizes ?? listed.Keys.ToHashSet())
+                    {
+                        if (listed.TryGetValue(size, out var c)) { best[(cc, ShippingTiers.Key(file.Support, file.Framed, size))] = c; continue; }
+                        var longest = ShippingTiers.LongestCm(size) ?? double.MaxValue;
+                        var larger = listed.Where(kv => (ShippingTiers.LongestCm(kv.Key) ?? 0) >= longest)
+                            .OrderBy(kv => ShippingTiers.LongestCm(kv.Key)).ThenByDescending(kv => kv.Value.First).FirstOrDefault();
+                        if (larger.Key == null) continue;
+                        best[(cc, ShippingTiers.Key(file.Support, file.Framed, size))] = larger.Value;
+                        var note = $"{ShippingTiers.FamilyLabel(ShippingTiers.Family(ShippingTiers.Key(file.Support, file.Framed, size)))} {size} absent de la grille Printumo : coût du {larger.Key}";
+                        if (!notes.Contains(note)) notes.Add(note);
                     }
                 }
             }
             if (best.Count == 0) return Fail("Aucun tarif lisible pour les pays livrés par le site.");
             var costs = best.Select(kv => new ShippingCost(kv.Key.Item1, kv.Key.Item2, kv.Value.First, kv.Value.Add))
-                .OrderBy(c => c.Country).ThenBy(c => c.Tier).ToList();
-            return new PrintumoShippingParse(costs, null, ignored.ToList());
+                .OrderBy(c => c.Country).ThenBy(c => ShippingTiers.SortKey(c.Tier)).ToList();
+            return new PrintumoShippingParse(costs, null, ignored.ToList()) { Notes = notes };
         }
 
         private static PrintumoShippingParse Fail(string message) => new(Array.Empty<ShippingCost>(), message, Array.Empty<string>());
@@ -103,15 +130,7 @@ namespace Mimiarte.Domain.Orders
         private static string Short(string s) => s.Length > 80 ? s[..80] + "…" : s;
 
         /// <summary>« 50 x 70 cm / 20 x 28″ » → « 70x50 » (même forme que PricingEngine.SizeCode).</summary>
-        public static string SizeCode(string label)
-        {
-            var m = Regex.Match(label, @"^\s*([\d.]+)\s*x\s*([\d.]+)");
-            if (!m.Success) return label;
-            var a = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-            var b = double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
-            static string N(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
-            return $"{N(Math.Max(a, b))}x{N(Math.Min(a, b))}";
-        }
+        public static string SizeCode(string label) => ShippingTiers.SizeCode(label);
 
         private static bool TryCents(string cell, out int cents)
         {

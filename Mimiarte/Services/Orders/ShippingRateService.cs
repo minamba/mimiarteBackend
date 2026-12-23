@@ -32,6 +32,21 @@ namespace Mimiarte.Api.Services.Orders
         };
 
         public IReadOnlyList<ShippingCsvSource> EffectiveSources() => Sources.Count > 0 ? Sources : DefaultSources;
+
+        /// <summary>
+        /// Règle des NOUVELLES lignes hors UE (correction Omar du 23/12/2026, choix du directeur à confirmer par Min's) :
+        /// le port Printumo est facturé TTC et MimiArte ne récupère pas la TVA, donc coût HT + 20 % arrondi à l'euro
+        /// supérieur. Les lignes existantes se changent dans l'admin (ligne par ligne ou « toutes les lignes hors UE »).
+        /// </summary>
+        public string NonEuRuleKind { get; set; } = ShippingDefaults.Standard.NonEuRuleKind;
+        public decimal NonEuRuleValue { get; set; } = ShippingDefaults.Standard.NonEuRuleValue;
+        public int NonEuRoundCents { get; set; } = ShippingDefaults.Standard.NonEuRoundCents;
+
+        /// <summary>Règle hors UE retenue (réglage invalide = règle standard).</summary>
+        public ShippingDefaults NonEuDefaults()
+            => ShippingPricing.Validate(NonEuRuleKind, NonEuRuleValue, NonEuRoundCents, 0, 0, null) == null && NonEuRuleKind != ShippingRuleKinds.Offerte
+                ? new ShippingDefaults(NonEuRuleKind, NonEuRuleValue, NonEuRoundCents)
+                : ShippingDefaults.Standard;
     }
 
     public class ShippingCsvSource
@@ -49,6 +64,12 @@ namespace Mimiarte.Api.Services.Orders
 
     public class PrintumoShippingSource : IPrintumoShippingSource
     {
+        /// <summary>Taille maximale d'une grille (les vraies font 52 à 87 Ko le 23/12/2026) : au-delà, erreur, rien n'est lu.</summary>
+        public const long MaxResponseBytes = 5 * 1024 * 1024;
+
+        /// <summary>Seule origine acceptée pour les grilles (réglage Sources compris).</summary>
+        public const string AllowedPrefix = "https://printumo.com/";
+
         private readonly HttpClient _http;
         private readonly IOptionsMonitor<ShippingRateOptions> _options;
 
@@ -56,15 +77,28 @@ namespace Mimiarte.Api.Services.Orders
         {
             _http = http;
             _http.Timeout = TimeSpan.FromSeconds(30);
+            _http.MaxResponseContentBufferSize = MaxResponseBytes;
             _http.DefaultRequestHeaders.UserAgent.ParseAdd("Mimiarte/1.0 (+https://mimiarte.com)");
             _options = options;
         }
+
+        /// <summary>Adresse acceptée : https, hôte printumo.com exactement (pas de sous-domaine piégé, pas d'identifiants).</summary>
+        public static bool IsAllowedUrl(string? url)
+            => Uri.TryCreate(url, UriKind.Absolute, out var u)
+               && u.Scheme == Uri.UriSchemeHttps && u.IsDefaultPort && string.IsNullOrEmpty(u.UserInfo)
+               && string.Equals(u.Host, "printumo.com", StringComparison.OrdinalIgnoreCase)
+               && url!.StartsWith(AllowedPrefix, StringComparison.OrdinalIgnoreCase);
 
         public async Task<IReadOnlyList<PrintumoShippingFile>> DownloadAsync(CancellationToken ct = default)
         {
             var files = new List<PrintumoShippingFile>();
             foreach (var s in _options.CurrentValue.EffectiveSources())
+            {
+                if (!IsAllowedUrl(s.Url))
+                    throw new InvalidOperationException($"Adresse de grille refusée (seules les adresses {AllowedPrefix} sont acceptées).");
+                // GetStringAsync respecte MaxResponseContentBufferSize : une réponse plus grosse lève HttpRequestException.
                 files.Add(new PrintumoShippingFile(s.Support, s.Framed, await _http.GetStringAsync(s.Url, ct)));
+            }
             return files;
         }
     }
@@ -87,10 +121,12 @@ namespace Mimiarte.Api.Services.Orders
         private readonly IOptionsMonitor<OrderOptions> _orders;
         private readonly IOptionsMonitor<FulfillmentOptions> _fulfillment;
         private readonly TeamNotifications? _notify;
+        private readonly IOptionsMonitor<ShippingRateOptions>? _rateOptions;
         private readonly ILogger<ShippingRateService> _logger;
 
         public ShippingRateService(IShippingRateRepository repo, IPrintumoShippingSource source, IOptionsMonitor<OrderOptions> orders,
-            IOptionsMonitor<FulfillmentOptions> fulfillment, ILogger<ShippingRateService> logger, TeamNotifications? notify = null)
+            IOptionsMonitor<FulfillmentOptions> fulfillment, ILogger<ShippingRateService> logger, TeamNotifications? notify = null,
+            IOptionsMonitor<ShippingRateOptions>? rateOptions = null)
         {
             _repo = repo;
             _source = source;
@@ -98,7 +134,11 @@ namespace Mimiarte.Api.Services.Orders
             _fulfillment = fulfillment;
             _logger = logger;
             _notify = notify;
+            _rateOptions = rateOptions;
         }
+
+        /// <summary>Règle donnée aux nouvelles lignes hors UE (réglage Orders:ShippingRates:NonEu…).</summary>
+        public ShippingDefaults NonEuDefault() => _rateOptions?.CurrentValue.NonEuDefaults() ?? ShippingDefaults.Standard;
 
         public Task<IReadOnlyList<ShippingRate>> GetAllAsync(CancellationToken ct = default) => _repo.GetAllAsync(ct);
         public Task<IReadOnlyList<ShippingRateChange>> HistoryAsync(int max = 200, CancellationToken ct = default) => _repo.ListChangesAsync(max, ct);
@@ -134,13 +174,13 @@ namespace Mimiarte.Api.Services.Orders
                 return new ShippingLoadResult(false, parsed.Error, failed, Array.Empty<ShippingPlanLine>(), Array.Empty<string>());
             }
             var current = await _repo.GetAllAsync(ct);
-            var plan = ShippingImportPlanner.Plan(current, parsed.Costs, automatic: false);
+            var plan = ShippingImportPlanner.Plan(current, parsed.Costs, automatic: false, NonEuDefault());
             var run = await _repo.AddImportAsync(new ShippingImportRun
             {
                 CreatedAt = DateTime.UtcNow, Trigger = SourceButton, Status = ShippingImportStatuses.Preview, Actor = actor,
                 Unchanged = plan.Count(l => l.Kind == ShippingChangeKind.Unchanged),
                 CostsJson = JsonSerializer.Serialize(parsed.Costs, Json), PlanJson = JsonSerializer.Serialize(plan, Json),
-                Message = parsed.IgnoredDestinations.Count > 0 ? $"Destinations Printumo ignorées (non livrées par le site) : {string.Join(", ", parsed.IgnoredDestinations)}" : null,
+                Message = PreviewMessage(parsed),
             }, ct);
             return new ShippingLoadResult(true, null, run, plan, parsed.IgnoredDestinations);
         }
@@ -153,11 +193,12 @@ namespace Mimiarte.Api.Services.Orders
                 return new ShippingLoadResult(false, "Aperçu introuvable ou déjà appliqué : rechargez les tarifs.", run, Array.Empty<ShippingPlanLine>(), Array.Empty<string>());
             var costs = JsonSerializer.Deserialize<List<ShippingCost>>(run.CostsJson, Json) ?? new();
             var current = await _repo.GetAllAsync(ct);
-            var plan = ShippingImportPlanner.Plan(current, costs, automatic: false);
-            var (rates, changes) = ShippingImportPlanner.Apply(current, plan, DateTime.UtcNow, actor, SourceButton);
+            var plan = ShippingImportPlanner.Plan(current, costs, automatic: false, NonEuDefault());
+            var (rates, changes) = ShippingImportPlanner.Apply(current, plan, DateTime.UtcNow, actor, SourceButton, NonEuDefault());
             await _repo.SaveAsync(rates, changes, ct);
             run.Status = ShippingImportStatuses.Applied;
-            run.Applied = plan.Count(l => l.Kind != ShippingChangeKind.Unchanged);
+            run.Applied = plan.Count(l => l.Kind != ShippingChangeKind.Unchanged && !l.Held);
+            run.Held = plan.Count(l => l.Held);
             run.Unchanged = plan.Count(l => l.Kind == ShippingChangeKind.Unchanged);
             run.PlanJson = JsonSerializer.Serialize(plan, Json);
             await _repo.UpdateImportAsync(run, ct);
@@ -184,8 +225,8 @@ namespace Mimiarte.Api.Services.Orders
                 Alert(Array.Empty<ShippingPlanLine>(), parsed.Error, "mise à jour hebdomadaire");
                 return new ShippingLoadResult(false, parsed.Error, failed, Array.Empty<ShippingPlanLine>(), Array.Empty<string>());
             }
-            var plan = ShippingImportPlanner.Plan(current, parsed.Costs, automatic: true);
-            var (rates, changes) = ShippingImportPlanner.Apply(current, plan, nowUtc, "mise à jour automatique", SourceAuto);
+            var plan = ShippingImportPlanner.Plan(current, parsed.Costs, automatic: true, NonEuDefault());
+            var (rates, changes) = ShippingImportPlanner.Apply(current, plan, nowUtc, "mise à jour automatique", SourceAuto, NonEuDefault());
             if (changes.Count > 0) await _repo.SaveAsync(rates, changes, ct);
             var run = await _repo.AddImportAsync(new ShippingImportRun
             {
@@ -239,6 +280,45 @@ namespace Mimiarte.Api.Services.Orders
             var changes = ShippingImportPlanner.ResolvePending(rate, accept, DateTime.UtcNow, actor);
             await _repo.SaveAsync(new[] { rate }, changes, ct);
             return (rate, null);
+        }
+
+        /// <summary>
+        /// Admin : applique une règle à TOUTES les lignes hors UE et hors Monaco (les lignes UE restent offertes). Saisie
+        /// contrôlée comme une ligne ; « offerte » refusée ici (une livraison hors UE offerte se règle ligne par ligne).
+        /// </summary>
+        public async Task<(int Count, string? Error)> ApplyNonEuRuleAsync(ShippingRateUpdate u, string actor, CancellationToken ct = default)
+        {
+            var kind = u.RuleKind ?? string.Empty;
+            if (kind == ShippingRuleKinds.Offerte) return (0, "Hors UE, la livraison offerte se règle ligne par ligne.");
+            var error = ShippingPricing.Validate(kind, u.RuleValue ?? 0, u.RoundCents ?? 0, 0, 0, null);
+            if (error != null) return (0, error);
+            var at = DateTime.UtcNow;
+            var rates = new List<ShippingRate>();
+            var changes = new List<ShippingRateChange>();
+            foreach (var r in (await _repo.GetAllAsync(ct)).Where(r => !ShippingImportPlanner.EuAndMonaco.Contains(r.Country)))
+            {
+                var rate = r.Clone();
+                var before = RuleText(rate); var oldPrice = rate.PriceCents;
+                rate.RuleKind = kind; rate.RuleValue = u.RuleValue ?? 0; rate.RoundCents = u.RoundCents ?? 0;
+                ShippingPricing.Reprice(rate);
+                if (before == RuleText(rate) && oldPrice == rate.PriceCents) continue;
+                rate.UpdatedAt = at; rate.UpdatedBy = actor;
+                rates.Add(rate);
+                changes.Add(new ShippingRateChange { At = at, Actor = actor, Source = SourceAdmin, Country = rate.Country, Tier = rate.Tier, Field = "règle", OldValue = before, NewValue = RuleText(rate) });
+                if (oldPrice != rate.PriceCents)
+                    changes.Add(new ShippingRateChange { At = at, Actor = actor, Source = SourceAdmin, Country = rate.Country, Tier = rate.Tier, Field = "prix client", OldValue = ShippingImportPlanner.Euros(oldPrice), NewValue = ShippingImportPlanner.Euros(rate.PriceCents) });
+            }
+            if (rates.Count > 0) await _repo.SaveAsync(rates, changes, ct);
+            return (rates.Count, null);
+        }
+
+        private static string? PreviewMessage(PrintumoShippingParse parsed)
+        {
+            var parts = new List<string>();
+            if (parsed.IgnoredDestinations.Count > 0) parts.Add($"Destinations Printumo ignorées (non livrées par le site) : {string.Join(", ", parsed.IgnoredDestinations)}");
+            if (parsed.Notes.Count > 0) parts.Add(string.Join(" ; ", parsed.Notes));
+            var text = string.Join(". ", parts);
+            return text.Length == 0 ? null : text.Length > 1000 ? text[..999] + "…" : text;
         }
 
         public static string RuleText(ShippingRate r) => r.RuleKind switch

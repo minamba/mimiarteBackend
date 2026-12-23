@@ -7,9 +7,22 @@ using Moq;
 
 namespace Mimiarte.Api.Tests.Orders
 {
-    /// <summary>Livraison internationale (23/12/2026) : frais dans le panier, la commande et la page Stripe.</summary>
+    /// <summary>
+    /// Livraison internationale (23/12/2026) : frais dans le panier, la commande et la page Stripe. Correction Omar : hors UE,
+    /// seulement avec un tarif par taille chargé dans l'admin (table vide = UE et Monaco seulement).
+    /// </summary>
     public class InternationalShippingTests
     {
+        /// <summary>Tarif de la toile 40 × 30 (article du kit) vers un pays hors UE, règle par défaut (coût × 1,20, à l'euro).</summary>
+        private static void AddRate(PaymentTestKit kit, string country, int cost, int additional, int min = 4, int max = 10)
+        {
+            var r = ShippingImportPlanner.NewRate(new ShippingCost(country, "toile-40x30", cost, additional), DateTime.UnixEpoch, "test");
+            r.MinDays = min; r.MaxDays = max;
+            kit.ShippingRates.Rates.Add(r);
+            foreach (var eu in new[] { "FR", "BE", "DE", "AT" })
+                kit.ShippingRates.Rates.Add(ShippingImportPlanner.NewRate(new ShippingCost(eu, "toile-40x30", 800, 267), DateTime.UnixEpoch, "test"));
+        }
+
         private static CheckoutRequest Request(string country, string postal, string city, int quantity = 1)
         {
             var r = PaymentTestKit.Request();
@@ -25,13 +38,14 @@ namespace Mimiarte.Api.Tests.Orders
         [InlineData("BE", "1050", "Ixelles", 0)]
         [InlineData("DE", "10115", "Berlin", 0)]
         [InlineData("AT", "1010", "Wien", 0)]
-        [InlineData("CH", "8001", "Zürich", 1500)]
-        [InlineData("GB", "SW1A 1AA", "London", 1500)]
-        [InlineData("US", "10001", "New York", 2500)]
-        [InlineData("CA", "H2X 1Y4", "Montréal", 2500)]
+        [InlineData("CH", "8001", "Zürich", 1400)]        // tarif chargé : 10,99 × 1,2 → 14 €
+        [InlineData("GB", "SW1A 1AA", "London", 1000)]    // 8,00 × 1,2 → 10 €
+        [InlineData("US", "10001", "New York", 2000)]     // 15,92 × 1,2 → 20 €
+        [InlineData("CA", "H2X 1Y4", "Montréal", 2900)]   // 24,00 × 1,2 → 29 €
         public async Task Commande_frais_de_la_zone_ajoutes_au_total(string country, string postal, string city, long fee)
         {
             var kit = new PaymentTestKit();
+            if (fee > 0) AddRate(kit, country, country switch { "CH" => 1099, "GB" => 800, "US" => 1592, _ => 2400 }, 300);
             Order? sent = null;
             kit.Payments.Setup(p => p.CreateSessionAsync(It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
                     It.IsAny<IReadOnlyDictionary<int, string>?>(), It.IsAny<CancellationToken>()))
@@ -74,23 +88,25 @@ namespace Mimiarte.Api.Tests.Orders
                 {
                     var item = PaymentTestKit.Item(); item.Quantity = l.Quantity; return new PricedLine(i, item, null);
                 }).ToList());
+            AddRate(kit, "CH", 1099, 366);   // 14 € puis 3,66 × 1,2 → 5 € par exemplaire en plus
             var result = await kit.Checkout.CreateAsync(Request("CH", "8001", "Zürich", quantity: 3), null);
             var order = kit.Store.Values.Single();
             Assert.Equal(OperationStatus.Success, result.Status);
-            Assert.Equal(1500 + 2 * 500, order.ShippingCents);
-            Assert.Equal(3 * 10900 + 2500, order.TotalCents);
+            Assert.Equal(1400 + 2 * 500, order.ShippingCents);
+            Assert.Equal(3 * 10900 + 2400, order.TotalCents);
         }
 
         [Fact]
-        public async Task Zones_configurees_remplacent_la_grille()
+        public async Task Zones_configurees_remplacent_la_grille_mais_jamais_hors_UE()
         {
             var kit = new PaymentTestKit();
             kit.OrderOptions = new OrderOptions
             {
-                ShippingZones = new() { new ShippingZone { Code = "FR", Countries = new() { "FR" } }, new ShippingZone { Code = "CH", Countries = new() { "CH" }, FirstItemCents = 990 } },
+                ShippingZones = new() { new ShippingZone { Code = "FR", Countries = new() { "FR" } }, new ShippingZone { Code = "BE", Countries = new() { "BE", "CH" }, FirstItemCents = 990 } },
             };
             Assert.Equal(OperationStatus.Invalid, (await kit.Checkout.CreateAsync(Request("US", "10001", "New York"), null)).Status);
-            Assert.Equal(OperationStatus.Success, (await kit.Checkout.CreateAsync(Request("CH", "8001", "Zürich"), null)).Status);
+            Assert.Equal(OperationStatus.Invalid, (await kit.Checkout.CreateAsync(Request("CH", "8001", "Zürich"), null)).Status);   // CH ignoré
+            Assert.Equal(OperationStatus.Success, (await kit.Checkout.CreateAsync(Request("BE", "1050", "Ixelles"), null)).Status);
             Assert.Equal(990, kit.Store.Values.Single().ShippingCents);
         }
 
@@ -104,16 +120,17 @@ namespace Mimiarte.Api.Tests.Orders
             Assert.True(quote.GetProperty("freeShipping").GetBoolean());
             Assert.Equal("FR", quote.GetProperty("shippingCountry").GetString());
             Assert.Equal(JsonValueKind.Null, quote.GetProperty("dutiesNotice").ValueKind);
-            Assert.Equal(33, quote.GetProperty("shippingCountries").GetArrayLength());
+            Assert.Equal(27, quote.GetProperty("shippingCountries").GetArrayLength());   // table vide : UE (sans MT) + Monaco
         }
 
         [Fact]
         public async Task Panier_vers_les_etats_unis_frais_delai_et_douane()
         {
             var kit = new PaymentTestKit();
+            AddRate(kit, "US", 1592, 531);
             var quote = Json(await kit.Checkout.QuoteAsync(new CartQuoteRequest { Lines = PaymentTestKit.Request().Lines, Country = "us" }));
-            Assert.Equal(25m, quote.GetProperty("shipping").GetDecimal());
-            Assert.Equal(134m, quote.GetProperty("total").GetDecimal());
+            Assert.Equal(20m, quote.GetProperty("shipping").GetDecimal());
+            Assert.Equal(129m, quote.GetProperty("total").GetDecimal());
             Assert.False(quote.GetProperty("freeShipping").GetBoolean());
             Assert.Equal(ShippingRules.DutiesText, quote.GetProperty("dutiesNotice").GetString());
             Assert.Equal(10, quote.GetProperty("shippingZone").GetProperty("maxDays").GetInt32());

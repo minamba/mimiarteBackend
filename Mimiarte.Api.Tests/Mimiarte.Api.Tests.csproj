@@ -26,4 +26,9 @@
     <ProjectReference Include="..\Mimiarte\Mimiarte.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Grilles de port Printumo complètes (23/12/2026), les mêmes que les tests du domaine. -->
+    <None Include="..\Mimiarte.Domain.Tests\Orders\Fixtures\*.csv" LinkBase="Orders\Fixtures" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

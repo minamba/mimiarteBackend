@@ -53,20 +53,10 @@ namespace Mimiarte.Api.Tests.Orders
     /// <summary>Admin « Livraison » : bouton Printumo (aperçu puis Appliquer), passage hebdomadaire, Telegram simulé, panier et grille.</summary>
     public class ShippingRateAdminTests
     {
-        // Extrait réel de la grille publique Printumo (toile, 23/12/2026), identique à celui des tests du domaine.
-        private const string Canvas = """
-Aspect ratio,Size,Destination,Area,First item (EUR),Each additional item (EUR),Note
-4:3,40 x 30 cm / 16 x 12″,European Union,,€8.00,€2.67,
-4:3,40 x 30 cm / 16 x 12″,Switzerland,,€10.99,€3.66,
-4:3,40 x 30 cm / 16 x 12″,United States,,€15.92,€5.31,
-4:3,40 x 30 cm / 16 x 12″,Canada,Toronto Area,€18.50,€6.17,
-4:3,40 x 30 cm / 16 x 12″,Canada,Rest of Canada,€24.00,€8.00,
-4:3,40 x 30 cm / 16 x 12″,Hong Kong,,€101.00,€33.67,
-3:2,90 x 60 cm / 36 x 24″,European Union,,€39.99,€13.33,
-3:2,90 x 60 cm / 36 x 24″,Switzerland,,€39.90,€13.30,
-3:2,90 x 60 cm / 36 x 24″,United States,,€33.45,€11.15,
-3:2,90 x 60 cm / 36 x 24″,Canada,Rest of Canada,€71.00,€23.67,
-""";
+        // Grille publique Printumo COMPLÈTE (toile non encadrée, 23/12/2026), partagée avec les tests du domaine.
+        private static readonly string Canvas = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Orders", "Fixtures", "printumo-port-canvas-false-20261223.csv"));
+        private const string Ch100x80 = "5:4,100 x 80 cm / 40 x 32″,Switzerland,,€39.90";
+        private const string Us100x80 = "5:4,100 x 80 cm / 40 x 32″,United States,,€33.45";
 
         private sealed class Kit
         {
@@ -130,12 +120,12 @@ Aspect ratio,Size,Destination,Area,First item (EUR),Each additional item (EUR),N
         public async Task Auto_petite_hausse_appliquee_grosse_retenue_message_Alerts()
         {
             var kit = await Loaded();
-            kit.CanvasCsv = Canvas.Replace("Switzerland,,€39.90", "Switzerland,,€41.90").Replace("United States,,€33.45", "United States,,€42.00");
+            kit.CanvasCsv = Replace1(Replace1(Canvas, Ch100x80, "5:4,100 x 80 cm / 40 x 32″,Switzerland,,€41.90"), Us100x80, "5:4,100 x 80 cm / 40 x 32″,United States,,€42.00");
             var r = await kit.Service.RunAutomaticAsync(DateTime.UtcNow);
             Assert.True(r.Success);
-            Assert.Equal(4200, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == ShippingTiers.ToileL).PriceCents);
-            var us = kit.Repo.Rates.Single(x => x.Country == "US" && x.Tier == ShippingTiers.ToileL);
-            Assert.Equal(3400, us.PriceCents);
+            Assert.Equal(5100, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == "toile-100x80").PriceCents);   // 41,90 × 1,2 = 50,28 → 51 €
+            var us = kit.Repo.Rates.Single(x => x.Country == "US" && x.Tier == "toile-100x80");
+            Assert.Equal(4100, us.PriceCents);   // inchangé : 33,45 × 1,2 → 41 €
             Assert.NotNull(us.PendingReason);
             var msg = Assert.Single(kit.Sent());
             Assert.Contains("1 ligne appliquée", msg);
@@ -171,22 +161,22 @@ Aspect ratio,Size,Destination,Area,First item (EUR),Each additional item (EUR),N
         {
             var kit = await Loaded();
             kit.Telegram.Setup(t => t.Notify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<TimeSpan?>())).Throws(new InvalidOperationException("réseau"));
-            kit.CanvasCsv = Canvas.Replace("Switzerland,,€39.90", "Switzerland,,€41.90");
+            kit.CanvasCsv = Replace1(Canvas, Ch100x80, "5:4,100 x 80 cm / 40 x 32″,Switzerland,,€41.90");
             var r = await kit.Service.RunAutomaticAsync(DateTime.UtcNow);
             Assert.True(r.Success);
-            Assert.Equal(4190, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == ShippingTiers.ToileL).CostCents);
+            Assert.Equal(4190, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == "toile-100x80").CostCents);
         }
 
         [Fact]
         public async Task Saisie_admin_validee_et_historisee()
         {
             var kit = await Loaded();
-            var (_, error) = await kit.Service.UpdateAsync("CH", ShippingTiers.ToileS, new ShippingRateUpdate { PriceCents = -100 }, "mins");
+            var (_, error) = await kit.Service.UpdateAsync("CH", "toile-40x30", new ShippingRateUpdate { PriceCents = -100 }, "mins");
             Assert.NotNull(error);
-            var (rate, ok) = await kit.Service.UpdateAsync("ch", ShippingTiers.ToileS, new ShippingRateUpdate { PriceCents = 1490, MinDays = 4, MaxDays = 9 }, "mins");
+            var (rate, ok) = await kit.Service.UpdateAsync("ch", "toile-40x30", new ShippingRateUpdate { PriceCents = 1490, MinDays = 4, MaxDays = 9 }, "mins");
             Assert.Null(ok);
             Assert.Equal(1490, rate!.PriceCents);
-            Assert.Contains(kit.Repo.Changes, c => c.Field == "prix client" && c.OldValue == "11,00 €" && c.NewValue == "14,90 €" && c.Actor == "mins");
+            Assert.Contains(kit.Repo.Changes, c => c.Field == "prix client" && c.OldValue == "14,00 €" && c.NewValue == "14,90 €" && c.Actor == "mins");
         }
 
         [Fact]
@@ -194,7 +184,7 @@ Aspect ratio,Size,Destination,Area,First item (EUR),Each additional item (EUR),N
         {
             var kit = new PaymentTestKit();
             var admin = await Loaded(kit.ShippingRates);
-            await admin.Service.UpdateAsync("CH", ShippingTiers.ToileS, new ShippingRateUpdate { PriceCents = 1490 }, "mins");
+            await admin.Service.UpdateAsync("CH", "toile-40x30", new ShippingRateUpdate { PriceCents = 1490 }, "mins");
 
             var quote = JsonSerializer.SerializeToElement(await kit.Checkout.QuoteAsync(new CartQuoteRequest
             {
@@ -208,7 +198,10 @@ Aspect ratio,Size,Destination,Area,First item (EUR),Each additional item (EUR),N
             Assert.Equal("FR", grid[0].GetProperty("country").GetString());                 // France en tête
             Assert.True(grid[0].GetProperty("free").GetBoolean());
             var ch = grid.EnumerateArray().Single(c => c.GetProperty("country").GetString() == "CH");
-            Assert.Contains(ch.GetProperty("tiers").EnumerateArray(), t => t.GetProperty("price").GetDecimal() == 14.90m);
+            var toile = ch.GetProperty("tiers").EnumerateArray().Single(t => t.GetProperty("tier").GetString() == "toile");
+            Assert.Contains(toile.GetProperty("sizes").EnumerateArray(), t => t.GetProperty("tier").GetString() == "toile-40x30" && t.GetProperty("price").GetDecimal() == 14.90m);
+            Assert.Equal(14m, toile.GetProperty("price").GetDecimal());        // plus petit prix toile vers CH (20 × 20 : 10,99 → 14 €)
+            Assert.True(toile.GetProperty("priceMax").GetDecimal() > 14.90m);   // jusqu'au plus grand format
 
             // Commande : même frais envoyés à Stripe
             var request = PaymentTestKit.Request();
@@ -220,6 +213,113 @@ Aspect ratio,Size,Destination,Area,First item (EUR),Each additional item (EUR),N
                 .ReturnsAsync(new PaymentSession("cs_test_1", "https://checkout.stripe.test/cs_test_1"));
             await kit.Checkout.CreateAsync(request, null);
             Assert.Equal(1490, sent!.ShippingCents);
+        }
+
+        private static string Replace1(string text, string oldValue, string newValue)
+        {
+            Assert.Equal(1, text.Split(oldValue).Length - 1);   // une seule ligne visée
+            return text.Replace(oldValue, newValue);
+        }
+
+        // Correction Omar : table vide (juste après la MEP) = UE et Monaco seulement, aucun forfait hors UE.
+        [Theory]
+        [InlineData("CH", "8001", "Zürich")]
+        [InlineData("US", "10001", "New York")]
+        [InlineData("GB", "SW1A 1AA", "London")]
+        public async Task Table_vide_hors_UE_refuse_au_panier_et_a_la_commande(string country, string postal, string city)
+        {
+            var kit = new PaymentTestKit();
+            var quote = JsonSerializer.SerializeToElement(await kit.Checkout.QuoteAsync(new CartQuoteRequest
+            {
+                Country = country,
+                Lines = new() { new CheckoutLineRequest { ArtworkId = 7, Support = "toile", Size = "40x30", Frame = "aucun", Quantity = 1 } },
+            }));
+            Assert.False(quote.GetProperty("shippingAvailable").GetBoolean());
+            Assert.Equal(0m, quote.GetProperty("shipping").GetDecimal());
+            var countries = quote.GetProperty("shippingCountries").EnumerateArray().Select(c => c.GetString()).ToList();
+            Assert.DoesNotContain(country, countries);
+            Assert.Contains("DE", countries);
+            Assert.Contains("MC", countries);
+            var grid = JsonSerializer.SerializeToElement(await kit.Checkout.ShippingGridAsync());
+            Assert.DoesNotContain(grid.EnumerateArray(), c => c.GetProperty("country").GetString() == country);
+
+            var request = PaymentTestKit.Request();
+            request.Country = country; request.PostalCode = postal; request.City = city;
+            var result = await kit.Checkout.CreateAsync(request, null);
+            Assert.Equal(OperationStatus.Invalid, result.Status);
+        }
+
+        [Fact]
+        public async Task Apres_chargement_applique_le_pays_hors_UE_s_ouvre_au_cout_par_taille()
+        {
+            var kit = new PaymentTestKit();
+            await Loaded(kit.ShippingRates);
+            var quote = JsonSerializer.SerializeToElement(await kit.Checkout.QuoteAsync(new CartQuoteRequest
+            {
+                Country = "US",
+                Lines = new() { new CheckoutLineRequest { ArtworkId = 7, Support = "toile", Size = "40x30", Frame = "aucun", Quantity = 1 } },
+            }));
+            Assert.True(quote.GetProperty("shippingAvailable").GetBoolean());
+            Assert.Equal(20m, quote.GetProperty("shipping").GetDecimal());     // 15,92 × 1,2 = 19,10 → 20 €
+            Assert.Contains("US", quote.GetProperty("shippingCountries").EnumerateArray().Select(c => c.GetString()));
+        }
+
+        [Fact]
+        public async Task Regle_hors_UE_modifiable_dans_l_admin_pour_toutes_les_lignes()
+        {
+            var kit = await Loaded();
+            Assert.Equal(ShippingDefaults.Standard, kit.Service.NonEuDefault());
+            var (_, refused) = await kit.Service.ApplyNonEuRuleAsync(new ShippingRateUpdate { RuleKind = ShippingRuleKinds.Offerte }, "mins");
+            Assert.NotNull(refused);
+            var (count, error) = await kit.Service.ApplyNonEuRuleAsync(new ShippingRateUpdate { RuleKind = ShippingRuleKinds.MargeEuros, RuleValue = 2, RoundCents = 0 }, "mins");
+            Assert.Null(error);
+            Assert.True(count > 0);
+            Assert.Equal(1299, kit.Repo.Rates.Single(x => x.Country == "CH" && x.Tier == "toile-40x30").PriceCents);   // 10,99 + 2
+            Assert.Equal(0, kit.Repo.Rates.Single(x => x.Country == "FR" && x.Tier == "toile-40x30").PriceCents);      // UE intacte
+            Assert.Contains(kit.Repo.Changes, c => c.Country == "CH" && c.Field == "règle" && c.Actor == "mins");
+        }
+
+        [Theory]
+        [InlineData("https://printumo.com/shipping/download?id=canvas", true)]
+        [InlineData("https://PRINTUMO.com/shipping/download", true)]
+        [InlineData("http://printumo.com/shipping/download", false)]
+        [InlineData("https://printumo.com.evil.test/shipping", false)]
+        [InlineData("https://evil.test/?u=https://printumo.com/", false)]
+        [InlineData("https://user@printumo.com/shipping", false)]
+        [InlineData("https://printumo.com:8443/shipping", false)]
+        [InlineData("", false)]
+        public void Adresse_de_grille_limitee_a_printumo(string url, bool ok)
+            => Assert.Equal(ok, PrintumoShippingSource.IsAllowedUrl(url));
+
+        private sealed class BigHandler : HttpMessageHandler
+        {
+            public int Calls;
+            public long Size = PrintumoShippingSource.MaxResponseBytes + 1;
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Calls++;
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[Size]) });
+            }
+        }
+
+        [Fact]
+        public async Task Reponse_trop_grosse_ou_adresse_refusee_erreur_sans_lecture()
+        {
+            var handler = new BigHandler();
+            var opts = Mock.Of<IOptionsMonitor<ShippingRateOptions>>(o => o.CurrentValue == new ShippingRateOptions());
+            var source = new PrintumoShippingSource(new HttpClient(handler), opts);
+            await Assert.ThrowsAsync<HttpRequestException>(() => source.DownloadAsync());      // > 5 Mo
+            handler.Size = 1000;
+            Assert.Equal(4, (await source.DownloadAsync()).Count);                               // ≤ 5 Mo : lu
+
+            var evil = Mock.Of<IOptionsMonitor<ShippingRateOptions>>(o => o.CurrentValue == new ShippingRateOptions
+            {
+                Sources = new() { new ShippingCsvSource { Support = "toile", Url = "https://evil.test/port.csv" } },
+            });
+            handler.Calls = 0;
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new PrintumoShippingSource(new HttpClient(handler), evil).DownloadAsync());
+            Assert.Contains("refusée", ex.Message);
+            Assert.Equal(0, handler.Calls);                                                     // aucune requête envoyée
         }
 
         [Fact]
