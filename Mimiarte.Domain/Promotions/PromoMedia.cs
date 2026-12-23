@@ -19,7 +19,7 @@ namespace Mimiarte.Domain.Promotions
         /// <summary>Marques ftyp (principale puis compatibles) d'un fichier ISO BMFF ; vide si ce n'en est pas un.</summary>
         public static IReadOnlyList<string> FtypBrands(ReadOnlySpan<byte> h)
         {
-            if (h.Length < 16 || h[4] != (byte)'f' || h[5] != (byte)'t' || h[6] != (byte)'y' || h[7] != (byte)'p') return Array.Empty<string>();
+            if (h.Length < 12 || h[4] != (byte)'f' || h[5] != (byte)'t' || h[6] != (byte)'y' || h[7] != (byte)'p') return Array.Empty<string>();
             var size = (int)Math.Min(BinaryPrimitives.ReadUInt32BigEndian(h), (uint)h.Length);
             var brands = new List<string> { Encoding.ASCII.GetString(h.Slice(8, 4)) };
             for (var i = 16; i + 4 <= size; i += 4) brands.Add(Encoding.ASCII.GetString(h.Slice(i, 4)));
