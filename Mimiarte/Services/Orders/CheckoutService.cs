@@ -72,7 +72,23 @@ namespace Mimiarte.Api.Services.Orders
         /// <summary>Moyen de paiement disponible : Stripe, paiement de test (développement sans clé) ou aucun.</summary>
         public string PaymentMode => _payments.IsConfigured ? ModeStripe : _env.IsDevelopment() ? ModeTest : ModeUnavailable;
 
-        private IReadOnlyList<string> Countries => _options.Value.ShippingCountries.Select(c => c.Trim().ToUpperInvariant()).ToList();
+        private IReadOnlyList<string> Countries => _options.Value.Countries();
+
+        /// <summary>Zones de livraison telles que le site les affiche (montants en euros).</summary>
+        public object ShippingZonesView() => _options.Value.Zones().Select(ZoneView).ToList();
+
+        private static object ZoneView(ShippingZone z) => new
+        {
+            code = z.Code,
+            label = z.Label,
+            countries = z.Countries,
+            firstItem = z.FirstItemCents / 100m,
+            additionalItem = z.AdditionalItemCents / 100m,
+            free = z.FirstItemCents == 0 && z.AdditionalItemCents == 0,
+            minDays = z.MinDays,
+            maxDays = z.MaxDays,
+            dutiesNotice = z.DutiesNotice,
+        };
 
         private static IReadOnlyList<CheckoutLine> ToLines(IEnumerable<CheckoutLineRequest> lines)
             => lines.Select(l => new CheckoutLine(l.ArtworkId, l.Slug?.Trim(), l.Support?.Trim() ?? "", l.Size?.Trim() ?? "", l.Frame?.Trim() ?? "",
@@ -90,6 +106,11 @@ namespace Mimiarte.Api.Services.Orders
             var site = await _siteModes.GetCurrentAsync();
             var mode = site?.Mode ?? SiteModes.Open;
             var vatFranchise = await _pricer.VatFranchiseAsync();
+            // Livraison : calculée pour le pays choisi (sinon France, toujours offerte) ; pays non livré = null.
+            var items = priced.Where(p => p.Item != null).Sum(p => p.Item!.Quantity);
+            var country = string.IsNullOrWhiteSpace(request.Country) ? "FR" : request.Country.Trim().ToUpperInvariant();
+            var ship = ShippingRules.Quote(_options.Value.Zones(), country, items);
+            var shippingCents = ship?.FeeCents ?? 0;
 
             return new
             {
@@ -110,10 +131,15 @@ namespace Mimiarte.Api.Services.Orders
                     lineTotal = p.Item == null ? (decimal?)null : p.Item.LineTotalCents / 100m,
                 }),
                 subtotal = subtotal / 100m,
-                shipping = 0m,
-                total = subtotal / 100m,
+                shipping = shippingCents / 100m,
+                total = (subtotal + shippingCents) / 100m,
                 currency = "EUR",
-                freeShipping = true,
+                freeShipping = ship?.Free ?? false,
+                shippingCountry = country,
+                shippingAvailable = ship != null,
+                shippingZone = ship == null ? null : ZoneView(ship.Zone),
+                dutiesNotice = ship?.Zone.DutiesNotice == true ? ShippingRules.DutiesText : null,
+                shippingZones = ShippingZonesView(),
                 vatFranchise,
                 vatNotice = vatFranchise ? OrderEmails.VatNotice : "Prix TTC",
                 canBuy = SiteModes.CanBuy(mode),
@@ -191,6 +217,10 @@ namespace Mimiarte.Api.Services.Orders
 
             var items = priced.Select(p => p.Item!).ToList();
             var subtotal = items.Sum(i => i.LineTotalCents);
+            // Frais de livraison de la zone du pays (France : offerte, son coût est compris dans le prix des œuvres).
+            var shippingQuote = ShippingRules.Quote(_options.Value.Zones(), shipping.Country, items.Sum(i => i.Quantity));
+            if (shippingQuote == null)   // garde : ResolveAddressesAsync a déjà refusé un pays hors zones
+                return OperationResult<CheckoutResult>.Invalid($"Nous ne livrons pas encore en {AddressRules.CountryName(shipping.Country)} ({shipping.Country}).");
             var order = new Order
             {
                 CustomerId = customer?.Id,
@@ -201,8 +231,8 @@ namespace Mimiarte.Api.Services.Orders
                 Phone = Clean(request.Phone) ?? shipping.Phone,
                 Language = Mimiarte.Domain.Translations.SiteLanguages.Normalize(request.Language),
                 SubtotalCents = subtotal,
-                ShippingCents = 0,   // livraison offerte (son coût est compris dans le prix des œuvres)
-                TotalCents = subtotal,
+                ShippingCents = shippingQuote.FeeCents,
+                TotalCents = subtotal + shippingQuote.FeeCents,
                 Currency = "EUR",
                 VatFranchise = await _pricer.VatFranchiseAsync(),
                 OffersOptOut = request.RefuseOffers,
@@ -344,7 +374,7 @@ namespace Mimiarte.Api.Services.Orders
             }
 
             if (!Countries.Contains(shipping.Country))
-                return CheckoutAddresses.Fail($"Nous ne livrons pas encore en {AddressRules.CountryName(shipping.Country)} ({shipping.Country}). Choisissez une adresse de livraison en {string.Join(", ", Countries.Select(AddressRules.CountryName))}.");
+                return CheckoutAddresses.Fail($"Nous ne livrons pas encore en {AddressRules.CountryName(shipping.Country)} ({shipping.Country}). Choisissez une adresse de livraison dans un pays livré (voir « Livraison internationale »).");
 
             CustomerAddress billing;
             var billingTyped = false;

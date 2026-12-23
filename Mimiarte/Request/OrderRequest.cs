@@ -16,6 +16,9 @@ namespace Mimiarte.Api.Request
     public class CartQuoteRequest
     {
         public List<CheckoutLineRequest> Lines { get; set; } = new();
+
+        /// <summary>Pays de livraison choisi (ISO 2 lettres), facultatif : frais et délai calculés pour ce pays.</summary>
+        public string? Country { get; set; }
     }
 
     /// <summary>

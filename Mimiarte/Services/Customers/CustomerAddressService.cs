@@ -23,9 +23,8 @@ namespace Mimiarte.Api.Services.Customers
             _orders = orders;
         }
 
-        /// <summary>Pays où l'on livre (Orders:ShippingCountries), pour signaler les adresses hors zone.</summary>
-        public IReadOnlyList<string> ShippingCountries
-            => _orders.Value.ShippingCountries.Select(c => c.Trim().ToUpperInvariant()).ToList();
+        /// <summary>Pays où l'on livre (zones Orders:ShippingZones), pour signaler les adresses hors zone.</summary>
+        public IReadOnlyList<string> ShippingCountries => _orders.Value.Countries();
 
         public async Task<OperationResult<CustomerAddressBook>> GetAsync(int customerId)
         {

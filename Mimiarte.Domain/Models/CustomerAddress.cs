@@ -84,14 +84,60 @@ namespace Mimiarte.Domain.Models
             ["DE"] = "Allemagne", ["AT"] = "Autriche", ["ES"] = "Espagne", ["IT"] = "Italie", ["NL"] = "Pays-Bas",
             ["PT"] = "Portugal", ["IE"] = "Irlande", ["DK"] = "Danemark", ["SE"] = "Suède", ["FI"] = "Finlande",
             ["NO"] = "Norvège", ["PL"] = "Pologne", ["GR"] = "Grèce", ["GB"] = "Royaume-Uni", ["US"] = "États-Unis",
-            ["CA"] = "Canada",
+            ["CA"] = "Canada", ["AU"] = "Australie", ["BG"] = "Bulgarie", ["CY"] = "Chypre", ["CZ"] = "Tchéquie",
+            ["EE"] = "Estonie", ["HR"] = "Croatie", ["HU"] = "Hongrie", ["LT"] = "Lituanie", ["LV"] = "Lettonie",
+            ["RO"] = "Roumanie", ["SI"] = "Slovénie", ["SK"] = "Slovaquie",
         };
+
+        /// <summary>
+        /// Format du code postal par pays livré (le transporteur le demande ; Printumo l'exige). Pays absent : règle générale.
+        /// Les espaces et tirets usuels sont acceptés tels que le client les tape.
+        /// </summary>
+        private static readonly IReadOnlyDictionary<string, (Regex Pattern, string Example)> PostalFormats = new Dictionary<string, (Regex, string)>
+        {
+            ["FR"] = (new(@"^\d{5}$"), "5 chiffres en France"),
+            ["MC"] = (new(@"^980\d{2}$"), "980 suivi de 2 chiffres à Monaco"),
+            ["DE"] = (new(@"^\d{5}$"), "5 chiffres, ex. 10115"),
+            ["ES"] = (new(@"^\d{5}$"), "5 chiffres, ex. 28001"),
+            ["IT"] = (new(@"^\d{5}$"), "5 chiffres, ex. 00118"),
+            ["FI"] = (new(@"^\d{5}$"), "5 chiffres, ex. 00100"),
+            ["EE"] = (new(@"^\d{5}$"), "5 chiffres, ex. 10111"),
+            ["HR"] = (new(@"^\d{5}$"), "5 chiffres, ex. 10000"),
+            ["BE"] = (new(@"^\d{4}$"), "4 chiffres, ex. 1050"),
+            ["LU"] = (new(@"^(L-?)?\d{4}$"), "4 chiffres, ex. 1150"),
+            ["AT"] = (new(@"^\d{4}$"), "4 chiffres, ex. 1010"),
+            ["CH"] = (new(@"^\d{4}$"), "4 chiffres, ex. 8001"),
+            ["DK"] = (new(@"^\d{4}$"), "4 chiffres, ex. 1050"),
+            ["NO"] = (new(@"^\d{4}$"), "4 chiffres, ex. 0150"),
+            ["BG"] = (new(@"^\d{4}$"), "4 chiffres, ex. 1000"),
+            ["CY"] = (new(@"^\d{4}$"), "4 chiffres, ex. 1010"),
+            ["HU"] = (new(@"^\d{4}$"), "4 chiffres, ex. 1051"),
+            ["SI"] = (new(@"^\d{4}$"), "4 chiffres, ex. 1000"),
+            ["AU"] = (new(@"^\d{4}$"), "4 chiffres, ex. 2000"),
+            ["NL"] = (new(@"^\d{4} ?[A-Z]{2}$"), "4 chiffres et 2 lettres, ex. 1012 AB"),
+            ["PL"] = (new(@"^\d{2}-?\d{3}$"), "ex. 00-950"),
+            ["PT"] = (new(@"^\d{4}-?\d{3}$"), "ex. 1100-148"),
+            ["SE"] = (new(@"^\d{3} ?\d{2}$"), "5 chiffres, ex. 114 55"),
+            ["CZ"] = (new(@"^\d{3} ?\d{2}$"), "5 chiffres, ex. 110 00"),
+            ["SK"] = (new(@"^\d{3} ?\d{2}$"), "5 chiffres, ex. 811 01"),
+            ["GR"] = (new(@"^\d{3} ?\d{2}$"), "5 chiffres, ex. 105 57"),
+            ["RO"] = (new(@"^\d{6}$"), "6 chiffres, ex. 010011"),
+            ["LT"] = (new(@"^(LT-?)?\d{5}$"), "5 chiffres, ex. 01100"),
+            ["LV"] = (new(@"^(LV-?)?\d{4}$"), "4 chiffres, ex. LV-1050"),
+            ["IE"] = (new(@"^[A-Z]\d[0-9W] ?[A-Z0-9]{4}$"), "Eircode, ex. D02 X285"),
+            ["GB"] = (new(@"^[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}$"), "ex. SW1A 1AA"),
+            ["US"] = (new(@"^\d{5}(-\d{4})?$"), "ZIP à 5 chiffres, ex. 10001"),
+            ["CA"] = (new(@"^[A-Z]\d[A-Z] ?\d[A-Z]\d$"), "ex. H2X 1Y4"),
+        };
+
+        /// <summary>Message d'erreur si le code postal (déjà en majuscules) ne suit pas le format du pays, sinon null.</summary>
+        public static string? CheckPostalCode(string country, string postalCode)
+            => PostalFormats.TryGetValue(country, out var f) && !f.Pattern.IsMatch(postalCode) ? $"Code postal invalide ({f.Example})." : null;
 
         public static string CountryName(string? code)
             => code != null && KnownCountries.TryGetValue(code, out var name) ? name : code ?? string.Empty;
 
         private static readonly Regex PostalCodePattern = new(@"^[A-Za-z0-9 -]{2,20}$", RegexOptions.Compiled);
-        private static readonly Regex FrenchPostalCode = new(@"^\d{5}$", RegexOptions.Compiled);
         private static readonly Regex PhonePattern = new(@"^\+?[0-9 ().-]{6,30}$", RegexOptions.Compiled);
 
         /// <summary>
@@ -125,7 +171,7 @@ namespace Mimiarte.Domain.Models
             if (a.City.Length > 100) return "Le nom de la ville est trop long.";
             if (a.Country.Length == 0) return "Choisissez le pays.";
             if (!KnownCountries.ContainsKey(a.Country)) return "Ce pays n’est pas proposé.";
-            if (a.Country == "FR" && !FrenchPostalCode.IsMatch(a.PostalCode)) return "Code postal invalide (5 chiffres en France).";
+            if (CheckPostalCode(a.Country, a.PostalCode) is { } postalError) return postalError;
             if (a.Phone != null && !PhonePattern.IsMatch(a.Phone)) return "Le numéro de téléphone n’est pas valide.";
             return null;
         }

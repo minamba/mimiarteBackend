@@ -44,6 +44,9 @@ namespace Mimiarte.Api.Tests.Orders
         /// <summary>Commandes « en base » du banc, par identifiant.</summary>
         public Dictionary<int, Order> Store { get; } = new();
 
+        /// <summary>Réglages Orders lus par le paiement (zones de livraison : vide = grille par défaut).</summary>
+        public OrderOptions OrderOptions { get; set; } = new();
+
         public PaymentTestKit()
         {
             ModeRepository.Setup(m => m.GetCurrentAsync()).ReturnsAsync(() => new SiteModeSetting { Mode = Mode });
@@ -99,7 +102,7 @@ namespace Mimiarte.Api.Tests.Orders
                 .ReturnsAsync((IReadOnlyList<CheckoutLine> lines) => lines.Select((l, i) => new PricedLine(i, Item(), null)).ToList());
 
             var options = new Mock<IOptionsSnapshot<OrderOptions>>();
-            options.SetupGet(o => o.Value).Returns(new OrderOptions());
+            options.SetupGet(o => o.Value).Returns(() => OrderOptions);
             var monitor = new Mock<IOptionsMonitor<OrderOptions>>();
             monitor.SetupGet(o => o.CurrentValue).Returns(new OrderOptions { SiteUrl = "https://site.test" });
             var env = new Mock<IWebHostEnvironment>();

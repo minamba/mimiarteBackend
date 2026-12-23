@@ -33,6 +33,14 @@ namespace Mimiarte.Api.Controllers
             return Ok(await _checkout.QuoteAsync(request));
         }
 
+        [HttpGet("shipping")]
+        [SwaggerResponse(200, "Zones de livraison : pays, frais, délais, mention douane (page « Livraison internationale »)")]
+        public IActionResult Shipping()
+        {
+            Response.Headers.CacheControl = "public, max-age=300";
+            return Ok(new { zones = _checkout.ShippingZonesView(), dutiesText = Mimiarte.Domain.Orders.ShippingRules.DutiesText });
+        }
+
         [HttpPost]
         [SwaggerResponse(200, "Commande créée : adresse de la page de paiement (Stripe, ou paiement de test en développement)")]
         [SwaggerResponse(400, "Panier ou coordonnées invalides")]

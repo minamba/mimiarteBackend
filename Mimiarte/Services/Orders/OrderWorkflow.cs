@@ -753,7 +753,7 @@ namespace Mimiarte.Api.Services.Orders
                 return OperationResult<Order>.Invalid("Adresse e-mail invalide.");
             if (!CheckoutService.IsValidPhone(r.Phone)) return OperationResult<Order>.Invalid("Numéro de téléphone invalide (obligatoire pour le livreur).");
             if (line1 == null || postal == null || city == null) return OperationResult<Order>.Invalid("Adresse de livraison incomplète : adresse, code postal et ville sont obligatoires.");
-            var shippingCountries = _options.Value.ShippingCountries.Select(c => c.Trim().ToUpperInvariant()).ToList();
+            var shippingCountries = _options.Value.Countries();
             if (country == null || !shippingCountries.Contains(country))
                 return OperationResult<Order>.Invalid($"Pays de livraison non desservi (pays livrés : {string.Join(", ", shippingCountries)}).");
             var billing1 = Clean(r.BillingAddressLine1);
@@ -816,7 +816,7 @@ namespace Mimiarte.Api.Services.Orders
         public bool CanDelete(Order order) => order.PaidAt == null || order.PaymentMode == PaymentModes.Test || _payments.IsTestMode;
 
         /// <summary>Pays livrés (codes ISO).</summary>
-        public IReadOnlyList<string> ShippingCountries => _options.Value.ShippingCountries.Select(c => c.Trim().ToUpperInvariant()).ToList();
+        public IReadOnlyList<string> ShippingCountries => _options.Value.Countries();
 
         /// <summary>
         /// Admin : efface définitivement une commande (choix de l'utilisateur, 2026-12-16) — seulement si elle n'a jamais été
