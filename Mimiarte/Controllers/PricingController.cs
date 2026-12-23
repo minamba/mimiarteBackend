@@ -15,6 +15,7 @@ namespace Mimiarte.Api.Controllers
     /// le navigateur ne fait qu'afficher. La grille de coûts fournisseur se gère dans l'admin.
     /// </summary>
     [ApiController]
+    [Mimiarte.Api.Services.Promotions.RecordsPriceChange]   // tarif modifié = prix pratiqué relevé (prix barré légal)
     public class PricingController : Controller
     {
         private readonly IPricingViewModelBuilder _pricing;

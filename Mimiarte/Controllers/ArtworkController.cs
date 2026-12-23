@@ -15,6 +15,7 @@ namespace Mimiarte.Api.Controllers
     // Œuvres : lecture publique des œuvres publiées ; brouillons, création, modification et images réservés au rôle Admin.
     [ApiController]
     [Route("api/artworks")]
+    [Mimiarte.Api.Services.Promotions.RecordsPriceChange]   // tarif modifié = prix pratiqué relevé (prix barré légal)
     public class ArtworkController : Controller
     {
         private readonly IArtworkViewModelBuilder _artworkBuilder;

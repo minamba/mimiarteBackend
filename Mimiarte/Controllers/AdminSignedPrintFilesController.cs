@@ -13,6 +13,7 @@ namespace Mimiarte.Api.Controllers
     /// </summary>
     [ApiController]
     [Route("api/admin/artworks/{id:int}/print-files/signed")]
+    [Mimiarte.Api.Services.Promotions.RecordsPriceChange]   // tarif modifié = prix pratiqué relevé (prix barré légal)
     [Authorize(Roles = Roles.Admin)]
     [RequirePermission(AdminPermissions.FichiersSignes)]
     [ApiExplorerSettings(IgnoreApi = true)]

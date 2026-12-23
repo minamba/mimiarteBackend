@@ -62,5 +62,49 @@ namespace Mimiarte.Domain.Promotions
         /// <summary>Relevés à ajouter : seulement les variantes nouvelles ou dont le prix a changé depuis le dernier relevé.</summary>
         public static IReadOnlyList<(string Variant, decimal Price)> Changes(IReadOnlyDictionary<string, decimal> last, IEnumerable<(string Variant, decimal Price)> current)
             => current.Where(c => !last.TryGetValue(c.Variant, out var p) || p != c.Price).ToList();
+
+        /// <summary>
+        /// Instants où une offre a pu changer le prix pratiqué dans ]fromUtc ; toUtc] (débuts, fins, activations de
+        /// l'interrupteur), triés, puis toUtc lui-même en dernier. Une promotion de quelques heures y a ses deux bornes.
+        /// </summary>
+        public static IReadOnlyList<DateTime> Instants(IEnumerable<PromoOffer> offers, DateTime fromUtc, DateTime toUtc)
+            => offers.SelectMany(o => new[] { o.StartsAtUtc, o.EndsAtUtc, o.ActivatedAtUtc })
+                .OfType<DateTime>().Where(t => t > fromUtc && t < toUtc)
+                .Append(toUtc).Distinct().OrderBy(t => t).ToList();
+
+        /// <summary>Prochaine borne d'une offre allumée après nowUtc (début ou fin) : le relevé est planifié à cette heure exacte.</summary>
+        public static DateTime? NextBoundary(IEnumerable<PromoOffer> offers, DateTime nowUtc)
+            => offers.Where(o => o.Enabled).SelectMany(o => new[] { o.StartsAtUtc, o.EndsAtUtc })
+                .OfType<DateTime>().Where(t => t > nowUtc).Select(t => (DateTime?)t).Min();
+
+        /// <summary>
+        /// Rejoue les instants dans l'ordre et rend les relevés à ajouter, datés de l'instant du changement.
+        /// Jamais de réécriture du passé : rien n'est ajouté à un instant antérieur ou égal au dernier relevé d'une variante.
+        /// Une variante encore jamais relevée ne l'est qu'au dernier instant (« maintenant ») : on n'invente pas de prix passé.
+        /// </summary>
+        public static IReadOnlyList<(string Variant, PricePoint Point)> Replay(
+            IReadOnlyDictionary<string, PricePoint> last, IReadOnlyList<DateTime> instants,
+            Func<DateTime, IEnumerable<(string Variant, decimal Price)>> pricesAt)
+        {
+            var current = new Dictionary<string, PricePoint>(last);
+            var added = new List<(string, PricePoint)>();
+            for (var i = 0; i < instants.Count; i++)
+            {
+                var t = instants[i];
+                var isNow = i == instants.Count - 1;
+                foreach (var (variant, price) in pricesAt(t))
+                {
+                    if (current.TryGetValue(variant, out var prev))
+                    {
+                        if (prev.AtUtc >= t || prev.Price == price) continue;
+                    }
+                    else if (!isNow) continue;
+                    var point = new PricePoint(t, price);
+                    current[variant] = point;
+                    added.Add((variant, point));
+                }
+            }
+            return added;
+        }
     }
 }

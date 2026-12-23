@@ -146,7 +146,8 @@ namespace Mimiarte.Domain.Promotions
         public static decimal? ReferencePrice(IEnumerable<PricePoint> history, DateTime discountStartUtc)
         {
             var windowStart = discountStartUtc - ReferenceWindow;
-            var points = history.Where(p => p.AtUtc <= discountStartUtc).OrderBy(p => p.AtUtc).ToList();
+            // Strictement avant le début : le relevé posé à l'heure même du début est déjà le prix remisé.
+            var points = history.Where(p => p.AtUtc < discountStartUtc).OrderBy(p => p.AtUtc).ToList();
             var before = points.LastOrDefault(p => p.AtUtc <= windowStart);
             if (before is null) return null;   // historique trop court : pas de prix barré
             var inWindow = points.Where(p => p.AtUtc > windowStart).Select(p => p.Price);

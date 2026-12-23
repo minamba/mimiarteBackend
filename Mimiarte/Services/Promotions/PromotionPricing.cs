@@ -71,56 +71,135 @@ namespace Mimiarte.Api.Services.Promotions
         }
     }
 
-    /// <summary>
-    /// Relève une fois par jour (et au démarrage) le prix PRATIQUÉ de chaque variante des œuvres publiées (remise comprise),
-    /// seulement quand il change : c'est la preuve du « prix le plus bas des 30 jours » du prix barré.
-    /// </summary>
-    public sealed class PriceHistoryRecorder : BackgroundService
+    /// <summary>Relevé du prix pratiqué à la demande (après une offre enregistrée ou un tarif modifié).</summary>
+    public interface IPriceHistoryRecorder
     {
+        /// <summary>Relève tout de suite (bornes d'offres passées comprises, datées de leur heure exacte) ; rend le nombre de relevés ajoutés.</summary>
+        Task<int> RecordNowAsync(CancellationToken ct = default);
+    }
+
+    /// <summary>
+    /// Historique du prix PRATIQUÉ de chaque variante des œuvres en ligne (remise comprise), seulement quand il change :
+    /// c'est la preuve du « prix le plus bas des 30 jours » du prix barré (art. L112-1-1). Relevé :
+    /// - à chaque enregistrement, interrupteur ou suppression d'une offre, et à chaque modification des tarifs (RecordNowAsync) ;
+    /// - à l'heure EXACTE du début et de la fin de chaque offre (réveil planifié sur la prochaine borne) ;
+    /// - au démarrage et au moins une fois par 24 h (filet). Une borne manquée (API arrêtée) est rejouée au réveil suivant,
+    ///   datée de sa vraie heure, sans jamais réécrire un relevé existant (<see cref="PriceVariant.Replay"/>).
+    /// </summary>
+    public sealed class PriceHistoryRecorder : BackgroundService, IPriceHistoryRecorder
+    {
+        /// <summary>Bornes rejouées : la fenêtre du prix barré, plus un jour de marge.</summary>
+        public static readonly TimeSpan ReplayWindow = PromotionRules.ReferenceWindow + TimeSpan.FromDays(1);
+        public static readonly TimeSpan SafetyInterval = TimeSpan.FromHours(24);
+
         private readonly IServiceScopeFactory _scopes;
         private readonly ILogger<PriceHistoryRecorder> _logger;
+        private readonly TimeProvider _clock;
+        private readonly SemaphoreSlim _gate = new(1, 1);     // un relevé à la fois (pas de doublon)
+        private readonly SemaphoreSlim _wake = new(0, 1);     // réveil de la boucle : replanifier la prochaine borne
+        private DateTime? _next;
 
-        public PriceHistoryRecorder(IServiceScopeFactory scopes, ILogger<PriceHistoryRecorder> logger) { _scopes = scopes; _logger = logger; }
+        public PriceHistoryRecorder(IServiceScopeFactory scopes, ILogger<PriceHistoryRecorder> logger, TimeProvider? clock = null)
+        { _scopes = scopes; _logger = logger; _clock = clock ?? TimeProvider.System; }
 
-        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        /// <summary>Prochaine borne d'offre planifiée (null = aucune ; lecture pour les tests et le journal).</summary>
+        public DateTime? NextBoundary => _next;
+
+        public async Task<int> RecordNowAsync(CancellationToken ct = default)
         {
-            try { await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken); } catch (OperationCanceledException) { return; }
-            while (!stoppingToken.IsCancellationRequested)
+            await _gate.WaitAsync(ct);
+            try
             {
-                try
-                {
-                    using var scope = _scopes.CreateScope();
-                    var added = await RecordAsync(scope.ServiceProvider, stoppingToken);
-                    _logger.LogInformation("Historique des prix : {Count} relevé(s) ajouté(s).", added);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogError(ex, "Historique des prix : relevé impossible.");
-                }
-                try { await Task.Delay(TimeSpan.FromHours(24), stoppingToken); } catch (OperationCanceledException) { return; }
+                using var scope = _scopes.CreateScope();
+                var (added, next) = await RecordAsync(scope.ServiceProvider, _clock.GetUtcNow().UtcDateTime, ct);
+                _next = next;
+                if (added > 0) _logger.LogInformation("Historique des prix : {Count} relevé(s) ajouté(s).", added);
+                return added;
+            }
+            finally
+            {
+                _gate.Release();
+                if (_wake.CurrentCount == 0) { try { _wake.Release(); } catch (SemaphoreFullException) { } }
             }
         }
 
-        public static async Task<int> RecordAsync(IServiceProvider sp, CancellationToken ct)
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            // Démarrage : un court délai (migrations, préchauffage) ; une offre enregistrée entre-temps réveille la boucle.
+            try { await _wake.WaitAsync(TimeSpan.FromSeconds(30), stoppingToken); } catch (OperationCanceledException) { return; }
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try { await RecordNowAsync(stoppingToken); }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex) { _logger.LogError(ex, "Historique des prix : relevé impossible."); }
+                // RecordNowAsync a lui-même libéré le réveil : on le consomme pour ne pas reboucler aussitôt.
+                while (_wake.CurrentCount > 0) await _wake.WaitAsync(0, stoppingToken);
+                var wait = WaitFor(_next, _clock.GetUtcNow().UtcDateTime);
+                try { await _wake.WaitAsync(wait, stoppingToken); } catch (OperationCanceledException) { return; }
+            }
+        }
+
+        /// <summary>Attente jusqu'à la prochaine borne (au plus 24 h, au moins 1 s).</summary>
+        public static TimeSpan WaitFor(DateTime? next, DateTime nowUtc)
+        {
+            var wait = next is { } n ? n - nowUtc : SafetyInterval;
+            if (wait > SafetyInterval) wait = SafetyInterval;
+            return wait < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait;
+        }
+
+        /// <summary>Relevé à l'instant nowUtc : bornes d'offres des 31 derniers jours rejouées dans l'ordre, puis maintenant.</summary>
+        public static async Task<(int Added, DateTime? Next)> RecordAsync(IServiceProvider sp, DateTime nowUtc, CancellationToken ct)
         {
             var artworks = (await sp.GetRequiredService<IArtworkService>().GetArtworksAsync(null, false)).Where(a => a.IsOnSite).ToList();
             var context = await sp.GetRequiredService<IOfferCalculator>().LoadAsync();
             var store = sp.GetRequiredService<IPromotionStore>();
+            var offers = await store.ListOffersAsync(ct);
             var ids = artworks.Select(a => a.Id).ToList();
-            var history = await store.PriceHistoryAsync(ids, ct);
-            var promos = await sp.GetRequiredService<IPromotionPricingLoader>().LoadAsync(ids, ct);
-            var now = DateTime.UtcNow;
+            var history = ids.Count == 0 ? new Dictionary<(int, string), IReadOnlyList<PricePoint>>() : await store.PriceHistoryAsync(ids, ct);
+            var instants = PriceVariant.Instants(offers, nowUtc - ReplayWindow, nowUtc);
+            var noHistory = new Dictionary<(int, string), IReadOnlyList<PricePoint>>();
+            var pricingAt = instants.ToDictionary(t => t, t => new PromotionPricing(offers, noHistory, t));
             var points = new List<(int, string, PricePoint)>();
             foreach (var artwork in artworks)
             {
-                var last = history.Where(h => h.Key.ArtworkId == artwork.Id)
-                    .ToDictionary(h => h.Key.Variant, h => h.Value[^1].Price);
-                var current = context.Build(artwork).Prices.Select(p =>
-                    (PriceVariant.Key(p.Support, p.Size, p.Frame, p.Mat), promos.Apply(artwork, p)?.Price ?? p.Price));
-                points.AddRange(PriceVariant.Changes(last, current).Select(c => (artwork.Id, c.Variant, new PricePoint(now, c.Price))));
+                var last = history.Where(h => h.Key.ArtworkId == artwork.Id && h.Value.Count > 0)
+                    .ToDictionary(h => h.Key.Variant, h => h.Value.MaxBy(p => p.AtUtc)!);
+                var prices = context.Build(artwork).Prices;
+                var added = PriceVariant.Replay(last, instants, t => prices.Select(p =>
+                    (PriceVariant.Key(p.Support, p.Size, p.Frame, p.Mat), pricingAt[t].Apply(artwork, p)?.Price ?? p.Price)));
+                points.AddRange(added.Select(a => (artwork.Id, a.Variant, a.Point)));
             }
             await store.AddPricePointsAsync(points, ct);
-            return points.Count;
+            return (points.Count, PriceVariant.NextBoundary(offers, nowUtc));
+        }
+    }
+
+    /// <summary>
+    /// Sur une action d'admin qui modifie un tarif (prix d'une œuvre, coûts, réglages, fichier HD, publication) : relevé du
+    /// prix pratiqué juste après la réussite. Une erreur de relevé ne fait jamais échouer l'action (journalisée).
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
+    public sealed class RecordsPriceChangeAttribute : Attribute, Microsoft.AspNetCore.Mvc.Filters.IAsyncActionFilter
+    {
+        public async Task OnActionExecutionAsync(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext context, Microsoft.AspNetCore.Mvc.Filters.ActionExecutionDelegate next)
+        {
+            var executed = await next();
+            if (HttpMethods.IsGet(context.HttpContext.Request.Method) || HttpMethods.IsHead(context.HttpContext.Request.Method)) return;
+            if (executed.Exception != null && !executed.ExceptionHandled) return;
+            var status = executed.Result switch
+            {
+                Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult s => s.StatusCode ?? 200,
+                _ => 200,
+            };
+            if (status >= 400) return;
+            var recorder = context.HttpContext.RequestServices.GetService<IPriceHistoryRecorder>();
+            if (recorder == null) return;
+            try { await recorder.RecordNowAsync(CancellationToken.None); }   // même si le navigateur coupe : le changement est relevé
+            catch (Exception ex)
+            {
+                context.HttpContext.RequestServices.GetRequiredService<ILogger<RecordsPriceChangeAttribute>>()
+                    .LogError(ex, "Historique des prix : relevé après modification des tarifs impossible.");
+            }
         }
     }
 }

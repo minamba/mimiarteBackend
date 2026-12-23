@@ -14,6 +14,7 @@ namespace Mimiarte.Api.Controllers
     // Lecture publique (site) ; création, modification et suppression réservées au rôle Admin.
     [ApiController]
     [Route("api/collections")]
+    [Mimiarte.Api.Services.Promotions.RecordsPriceChange]   // tarif modifié = prix pratiqué relevé (prix barré légal)
     public class CollectionController : Controller
     {
         private readonly ICollectionViewModelBuilder _collectionBuilder;

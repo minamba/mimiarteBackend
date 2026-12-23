@@ -56,13 +56,15 @@ namespace Mimiarte.Api.Controllers
         private readonly IFileStorageService _files;
         private readonly ILogger<PromotionsController> _logger;
         private readonly IMemoryCache _cache;
+        private readonly IPriceHistoryRecorder _recorder;
 
         /// <summary>Prix des cartes gardés 60 s (listes très consultées ; une offre allumée s'y voit en une minute au plus).</summary>
         public static readonly TimeSpan CardsCache = TimeSpan.FromSeconds(60);
 
         public PromotionsController(IPromotionStore store, IPromotionPricingLoader pricing, IArtworkService artworks,
-            IOfferCalculator offers, IFileStorageService files, ILogger<PromotionsController> logger, IMemoryCache cache)
-        { _store = store; _pricing = pricing; _artworks = artworks; _offers = offers; _files = files; _logger = logger; _cache = cache; }
+            IOfferCalculator offers, IFileStorageService files, ILogger<PromotionsController> logger, IMemoryCache cache,
+            IPriceHistoryRecorder recorder)
+        { _store = store; _pricing = pricing; _artworks = artworks; _offers = offers; _files = files; _logger = logger; _cache = cache; _recorder = recorder; }
 
         private static string Lang(string? lang) => Languages.Contains(lang ?? "") ? lang! : "fr";
 
@@ -296,7 +298,9 @@ namespace Mimiarte.Api.Controllers
             if (id is int i && (previous = await _store.GetOfferAsync(i, Ct)) == null) return NotFound(new { message = "Offre introuvable." });
             var offer = ToOffer(id ?? 0, body, previous);
             if (PromotionRules.Validate(offer) is { } error) return BadRequest(new { message = error });
+            await RecordPrices();   // bornes passées relevées avec l'offre telle qu'elle était
             var saved = await _store.SaveOfferAsync(offer, Ct);
+            await RecordPrices();   // nouveau prix pratiqué relevé tout de suite (interrupteur, valeur, cible, dates)
             await Log("offer", saved.Id, id == null ? "creation" : "modification", Describe(saved));
             return Ok(saved);
         }
@@ -332,7 +336,9 @@ namespace Mimiarte.Api.Controllers
         {
             var offer = await _store.GetOfferAsync(id, Ct);
             if (offer == null) return NotFound(new { message = "Offre introuvable." });
+            await RecordPrices();
             await _store.DeleteOfferAsync(id, Ct);
+            await RecordPrices();   // fin de la remise relevée à l'heure de la suppression
             await Log("offer", id, "suppression", Describe(offer));
             return Ok(new { id });
         }
@@ -359,6 +365,13 @@ namespace Mimiarte.Api.Controllers
             => $"{o.Name} · {(o.Kind == DiscountKinds.Percent ? $"-{o.Value} %" : $"-{o.Value} €")} · {o.Target}" +
                (o.TargetKeys.Count > 0 ? $" ({string.Join(", ", o.TargetKeys.Take(10))})" : "") +
                $" · {(o.Enabled ? "allumée" : "éteinte")} · du {o.StartsAtUtc:yyyy-MM-dd HH:mm} au {o.EndsAtUtc:yyyy-MM-dd HH:mm} UTC";
+
+        /// <summary>Relevé du prix pratiqué (prix barré légal) ; une erreur est journalisée, jamais bloquante pour l'admin.</summary>
+        private async Task RecordPrices()
+        {
+            try { await _recorder.RecordNowAsync(CancellationToken.None); }
+            catch (Exception ex) { _logger.LogError(ex, "Historique des prix : relevé après enregistrement d'une offre impossible."); }
+        }
 
         private Task Log(string entity, int id, string action, string? details)
             => _store.AddEventAsync(new PromoEvent(DateTime.UtcNow, Who, entity, id, action, details), Ct);

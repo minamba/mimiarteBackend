@@ -198,7 +198,9 @@ builder.Services.AddScoped<Mimiarte.Api.Services.Exhibitions.ExhibitionService>(
 builder.Services.AddScoped<Mimiarte.Domain.Repositories.ISocialPostStore, Mimiarte.Dal.Repositories.SocialPostRepository>();   // Admin · Réseaux (planning)
 builder.Services.AddScoped<Mimiarte.Domain.Promotions.IPromotionStore, Mimiarte.Dal.Repositories.PromotionRepository>();   // Admin · Promotions
 builder.Services.AddScoped<Mimiarte.Api.Services.Promotions.IPromotionPricingLoader, Mimiarte.Api.Services.Promotions.PromotionPricingLoader>();
-builder.Services.AddHostedService<Mimiarte.Api.Services.Promotions.PriceHistoryRecorder>();   // prix pratiqués (prix barré légal, 30 jours)
+builder.Services.AddSingleton<Mimiarte.Api.Services.Promotions.PriceHistoryRecorder>();   // prix pratiqués (prix barré légal, 30 jours) : à chaque changement
+builder.Services.AddSingleton<Mimiarte.Api.Services.Promotions.IPriceHistoryRecorder>(sp => sp.GetRequiredService<Mimiarte.Api.Services.Promotions.PriceHistoryRecorder>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Mimiarte.Api.Services.Promotions.PriceHistoryRecorder>());
 Mimiarte.Api.Services.Social.SocialServiceCollectionExtensions.AddSocialNetworks(builder.Services, builder.Configuration);
 builder.Services.AddScoped<Mimiarte.Domain.Repositories.IAmbientSoundRepository, Mimiarte.Dal.Repositories.AmbientSoundRepository>();
 builder.Services.AddScoped<Mimiarte.Api.Services.Ambience.AmbientSoundService>();   // sons d'ambiance des expositions
