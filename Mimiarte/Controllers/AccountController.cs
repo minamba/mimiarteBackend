@@ -165,7 +165,9 @@ namespace Mimiarte.Api.Controllers
                 string.Equals(User.FindFirstValue("email_verified"), "true", StringComparison.OrdinalIgnoreCase),
                 User.FindFirstValue("given_name"),
                 User.FindFirstValue("family_name"),
-                optIn);
+                optIn,
+                // Pays choisi à l'inscription (formulaire ou Google) : oublié ici, la fiche était créée sans pays (23/12/2026).
+                User.FindFirstValue("country"));
         }
 
         private IActionResult ToActionResult<T>(OperationResult<T> result) => result.Status switch

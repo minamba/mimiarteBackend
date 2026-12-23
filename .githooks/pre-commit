@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuse le commit si un fichier ajouté contient un secret ou est une configuration réelle.
+git diff --cached --name-only --diff-filter=ACMR | sh "$(dirname "$0")/check-secrets.sh" staged

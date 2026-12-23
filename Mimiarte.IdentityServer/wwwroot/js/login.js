@@ -55,6 +55,8 @@
     var form = input.form;
     if (form) {
       form.addEventListener('submit', function (e) {
+        // « S'inscrire / Continuer avec Google » (formnovalidate) : aucun mot de passe à choisir, on laisse partir.
+        if (e.submitter && e.submitter.hasAttribute('formnovalidate')) return;
         if (!allOk()) { revealed = true; update(); e.preventDefault(); input.focus(); }
       });
     }

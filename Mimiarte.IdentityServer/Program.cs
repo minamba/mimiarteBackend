@@ -184,7 +184,8 @@ builder.Services.AddOpenIddict()
         options.UseAspNetCore();
     });
 
-// Limitation : 10 tentatives de connexion par minute et par adresse IP.
+// Connexion : plus de limite par adresse IP (demande de l'utilisateur, 23/12/2026) — elle bloquait les passages par Google.
+// Les essais de mots de passe restent freinés par le verrouillage du compte (Identity : blocage 15 minutes).
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -193,9 +194,7 @@ builder.Services.AddRateLimiter(options =>
         context.HttpContext.Response.ContentType = "text/plain; charset=utf-8";
         await context.HttpContext.Response.WriteAsync("Trop de tentatives. Patientez quelques minutes puis réessayez.", ct);
     };
-    options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "inconnu",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+    options.AddPolicy("login", _ => RateLimitPartition.GetNoLimiter("connexion"));
 
     // Pages qui envoient un e-mail (inscription, mot de passe oublié, nouveau lien) : 6 envois par tranche de 10 minutes.
     // Seuls les envois (POST) comptent : afficher la page reste toujours possible.

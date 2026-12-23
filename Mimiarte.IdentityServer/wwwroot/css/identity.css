@@ -346,8 +346,12 @@ body {
   color: var(--ink);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(250, 244, 233, 0.85));
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8), 0 6px 16px rgba(120, 95, 60, 0.08);
-  cursor: not-allowed;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
 }
+.btn-google:hover { border-color: rgba(165, 138, 88, 0.6); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8), 0 10px 22px rgba(120, 95, 60, 0.14); transform: translateY(-1px); }
+.btn-google:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.btn-google:disabled { cursor: not-allowed; transform: none; opacity: 0.75; }
 .btn-google small { font-size: 0.66rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); }
 .auth__signup { margin: 1.5rem 0 0; text-align: center; font-size: 0.98rem; color: #4e4840; }
 .auth__signup .auth__link { color: var(--gold-deep); font-size: 0.98rem; margin-left: 0.3rem; }

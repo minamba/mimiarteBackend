@@ -80,11 +80,15 @@ namespace Mimiarte.Api.Controllers
                 case "equipe": where.Append($" AND {TeamSql}"); break;
                 case "bannis": where.Append(" AND a.ban_reason IS NOT NULL"); break;
             }
+            // Liste « Tri » de l'admin : comptes verrouillés seulement (demande de l'utilisateur, 23/12/2026).
+            if (sort == "locked") where.Append(" AND a.lockout_end > now()");
             var order = sort switch
             {
                 "name" => "a.last_name NULLS LAST, a.first_name NULLS LAST, a.email",
                 "seen" => "coalesce(a.last_seen_at, a.created_at) DESC",
                 "oldest" => "a.created_at",
+                "locked" => "a.lockout_end DESC",
+                "locked_first" => "(a.lockout_end IS NOT NULL AND a.lockout_end > now()) DESC, a.lockout_end DESC NULLS LAST, a.created_at DESC",
                 _ => "a.created_at DESC",
             };
 

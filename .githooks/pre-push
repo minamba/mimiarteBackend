@@ -1,0 +1,12 @@
+#!/bin/sh
+# Refuse le push si un des commits envoyés contient un secret ou une configuration réelle (même commité sans le hook).
+z=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$z" ] && continue
+  if [ "$remote_sha" = "$z" ]; then range="$local_sha --not --remotes"; else range="$remote_sha..$local_sha"; fi
+  for c in $(git rev-list $range); do
+    git diff-tree --no-commit-id --name-only -r --diff-filter=ACMR "$c" | sh "$(dirname "$0")/check-secrets.sh" "$c" || {
+      echo "(commit $c)"; exit 1; }
+  done
+done
+exit 0
