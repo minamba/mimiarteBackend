@@ -83,9 +83,10 @@ namespace Mimiarte.Domain.Orders
                     else { ignored.Add(destination); continue; }
 
                     var tier = ShippingTiers.For(file.Support, longest.Value, file.Framed);
+                    var expanded = codes.Count() > 1;   // « European Union » : les pays de l'UE non livrés par le site ne sont pas listés
                     foreach (var cc in codes)
                     {
-                        if (!allowed.Contains(cc)) { ignored.Add(cc); continue; }
+                        if (!allowed.Contains(cc)) { if (!expanded) ignored.Add(cc); continue; }
                         var key = (cc, tier);
                         best[key] = best.TryGetValue(key, out var b) ? (Math.Max(b.First, first), Math.Max(b.Add, add)) : (first, add);
                     }

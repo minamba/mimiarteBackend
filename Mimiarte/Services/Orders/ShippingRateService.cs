@@ -256,7 +256,7 @@ namespace Mimiarte.Api.Services.Orders
                 if (_notify == null) return;
                 var text = ShippingAlertText.Build(plan, error, when, _notify.AdminUrl("/admin/livraison"));
                 if (text == null) return;
-                _notify.Send(TelegramChannels.Alerts, System.Net.WebUtility.HtmlEncode(text), dedupKey: $"livraison|{text.GetHashCode()}");
+                _notify.Send(TelegramChannels.Alerts, Tg.E(text), dedupKey: $"livraison|{text.GetHashCode()}");
             }
             catch (Exception ex)
             {

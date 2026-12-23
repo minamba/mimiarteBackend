@@ -115,8 +115,11 @@ namespace Mimiarte.Api.Tests.Orders
             Workflow = new OrderWorkflow(Orders.Object, Providers.Object, Links.Object, Artworks.Object, Email.Object, Payments.Object,
                 Gate, urls, options.Object, NullLogger<OrderWorkflow>.Instance, signedFiles: SignedFiles.Object);
             Checkout = new CheckoutService(Pricer.Object, Orders.Object, Customers.Object, ModeRepository.Object, Payments.Object, Gate,
-                Workflow, urls, options.Object, env.Object, NullLogger<CheckoutService>.Instance);
+                Workflow, urls, options.Object, env.Object, NullLogger<CheckoutService>.Instance, shippingRates: ShippingRates);
         }
+
+        /// <summary>Tarifs de livraison par pays (vide = zones de la configuration, comme avant).</summary>
+        public FakeShippingRateRepository ShippingRates { get; } = new();
 
         public static OrderItem Item() => new()
         {
