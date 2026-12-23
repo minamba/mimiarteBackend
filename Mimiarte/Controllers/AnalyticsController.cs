@@ -116,6 +116,7 @@ namespace Mimiarte.Api.Controllers
                 funnel = report.Funnel,
                 hours = report.Hours,
                 recentVisits = report.RecentVisits,
+                excluded = report.Excluded,
                 timeZone = _options.TimeZone,
                 googleAnalytics = new { configured = measurementId != null, measurementId },
                 clarity = new { configured = ClarityId() != null, projectId = ClarityId() },

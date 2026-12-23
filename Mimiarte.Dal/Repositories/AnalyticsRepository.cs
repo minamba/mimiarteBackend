@@ -118,7 +118,25 @@ namespace Mimiarte.Dal.Repositories
                 Revenue = await all.Where(h => h.Name == AnalyticsEventNames.Purchase).SumAsync(h => h.Value ?? 0m, ct),
             };
             await AddHoursAndVisitsAsync(report, pages, timeZone, ct);
+            report.Excluded = await GetExcludedAsync(from, to, ct);
             return report;
+        }
+
+        /// <summary>Compteur à part des pages vues non comptées (robots, équipe, administration).</summary>
+        public async Task<AnalyticsExcluded> GetExcludedAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
+        {
+            var excluded = Period(from, to).Where(h => h.Kind == AnalyticsKinds.Excluded);
+            var reasons = (await excluded.GroupBy(h => h.Name)
+                    .Select(g => new { g.Key, Pageviews = g.Count(), Visitors = g.Select(h => h.VisitorHash).Distinct().Count() })
+                    .ToListAsync(ct))
+                .Select(r => new AnalyticsExcludedReason(r.Key ?? AnalyticsExclusion.Robot, r.Pageviews, r.Visitors))
+                .OrderByDescending(r => r.Pageviews).ThenBy(r => r.Reason).ToList();
+            return new AnalyticsExcluded
+            {
+                Pageviews = reasons.Sum(r => r.Pageviews),
+                Visitors = await excluded.Select(h => h.VisitorHash).Distinct().CountAsync(ct),
+                Reasons = reasons,
+            };
         }
 
         private const int RecentVisitCount = 50;

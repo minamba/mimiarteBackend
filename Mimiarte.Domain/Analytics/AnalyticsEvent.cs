@@ -43,6 +43,11 @@ namespace Mimiarte.Domain.Analytics
     {
         public const string Page = "page";
         public const string Event = "event";
+        /// <summary>
+        /// Page vue NON comptée (robot, équipe, administration) : gardée pour le compteur « exclus » seulement,
+        /// raison dans Name (voir <see cref="AnalyticsExclusion"/>). Jamais dans les visiteurs, pages, sources ni l'entonnoir.
+        /// </summary>
+        public const string Excluded = "exclu";
     }
 
     /// <summary>Événements reconnus (les autres sont ignorés).</summary>

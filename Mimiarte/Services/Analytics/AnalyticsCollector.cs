@@ -28,6 +28,10 @@ namespace Mimiarte.Api.Services.Analytics
         public string? Slug { get; set; }
         /// <summary>Montant (achat), en euros.</summary>
         public decimal? Value { get; set; }
+        /// <summary>Appareil de l'équipe (drapeau « mimiarte.appareil-equipe » du site) : page gardée à part, jamais comptée.</summary>
+        public bool Staff { get; set; }
+        /// <summary>Navigateur piloté par un programme (navigator.webdriver) : robot, gardé à part.</summary>
+        public bool Automated { get; set; }
     }
 
     /// <summary>
@@ -36,13 +40,6 @@ namespace Mimiarte.Api.Services.Analytics
     /// </summary>
     public class AnalyticsCollector
     {
-        private static readonly Regex BotPattern = new(
-            @"bot|crawl|spider|slurp|preview|scrap|fetch|monitor|uptime|headless|lighthouse|pagespeed|gtmetrix|" +
-            @"facebookexternalhit|facebookcatalog|whatsapp|telegram|discord|skype|embedly|quora|vkshare|" +
-            @"curl|wget|python|java/|go-http|okhttp|axios|node-fetch|httpclient|postman|insomnia|" +
-            @"phantom|selenium|puppeteer|playwright|ahrefs|semrush|mj12|petal|yandex|baidu|validator|feed",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         private static readonly Regex SlugPattern = new(@"^[a-z0-9][a-z0-9\-]{0,159}$", RegexOptions.Compiled);
         private static readonly Regex LanguagePattern = new(@"^[a-z]{2,3}(-[a-z0-9]{2,4})?$", RegexOptions.Compiled);
         private static readonly Regex TokenPattern = new(@"^[A-Za-z0-9_]{20,}$", RegexOptions.Compiled);
@@ -63,23 +60,55 @@ namespace Mimiarte.Api.Services.Analytics
             _logger = logger;
         }
 
-        /// <summary>Enregistre la page vue ou l'événement. Renvoie false si la requête est ignorée (robot, admin, page exclue…).</summary>
+        /// <summary>
+        /// Enregistre la page vue ou l'événement. Renvoie false si la requête n'est pas comptée : robot, équipe ou
+        /// administration (page vue gardée à part, Kind « exclu », voir <see cref="AnalyticsExclusion"/>), ou requête invalide.
+        /// </summary>
         public async Task<bool> RecordAsync(AnalyticsHitRequest hit, HttpContext http, CancellationToken ct)
         {
             var userAgent = http.Request.Headers.UserAgent.ToString();
-            if (IsBot(userAgent)) return false;
-            if (http.User.IsInRole(Utils.Roles.Admin) || http.User.IsInRole(Utils.Roles.SuperAdmin)) return false;
-
             var isEvent = string.Equals(hit.Type, AnalyticsKinds.Event, StringComparison.OrdinalIgnoreCase);
             if (isEvent && !AnalyticsEventNames.IsValid(hit.Name)) return false;
 
             var path = CleanPath(hit.Path);
-            if (path == null || IsExcluded(path)) return false;
+            if (path == null) return false;
+
+            var reason = AnalyticsExclusion.Reason(new AnalyticsExclusion.Signals(
+                UserAgent: userAgent,
+                HasAcceptLanguage: !string.IsNullOrWhiteSpace(http.Request.Headers.AcceptLanguage.ToString()),
+                StaffUser: http.User.IsInRole(Utils.Roles.Admin) || http.User.IsInRole(Utils.Roles.SuperAdmin),
+                StaffDevice: hit.Staff,
+                Automated: hit.Automated,
+                IsPage: !isEvent,
+                ScreenWidth: hit.ScreenWidth,
+                Language: hit.Language,
+                Path: path));
 
             var nowUtc = DateTime.UtcNow;
             var day = DayOf(nowUtc, _options.TimeZone);
             var ip = ClientIp(http);
             var visitor = await _tracker.VisitorHashAsync(day, ip?.ToString() ?? "?", userAgent, ct);
+
+            if (reason != null)
+            {
+                // Pas compté, pas effacé : la page vue va dans le compteur à part (les événements exclus sont ignorés).
+                // Aucune visite n'est ouverte ni prolongée (la visite d'un client n'est jamais mêlée à un robot).
+                if (!isEvent) await AddSafelyAsync(new AnalyticsEvent
+                {
+                    OccurredAt = nowUtc,
+                    Day = day,
+                    Kind = AnalyticsKinds.Excluded,
+                    Name = reason,
+                    Path = path,
+                    Channel = TrafficChannels.Direct,
+                    Country = CountryOf(http, ip),
+                    Device = AnalyticsDevices.FromWidth(hit.ScreenWidth),
+                    Language = CleanLanguage(hit.Language),
+                    VisitorHash = visitor,
+                    SessionId = Guid.Empty,
+                }, ct);
+                return false;
+            }
 
             var siteHost = string.IsNullOrWhiteSpace(_options.SiteHost) ? http.Request.Host.Host : _options.SiteHost;
             var utmSource = Clip(hit.UtmSource, 100);
@@ -96,29 +125,35 @@ namespace Mimiarte.Api.Services.Analytics
                 exhibition = null;
             }
 
+            return await AddSafelyAsync(new AnalyticsEvent
+            {
+                OccurredAt = nowUtc,
+                Day = day,
+                Kind = isEvent ? AnalyticsKinds.Event : AnalyticsKinds.Page,
+                Name = isEvent ? hit.Name : null,
+                Path = path,
+                ArtworkSlug = artwork,
+                ExhibitionSlug = exhibition,
+                Channel = session.Source.Channel,
+                ReferrerDomain = Clip(session.Source.Domain, 120),
+                UtmSource = session.UtmSource,
+                UtmMedium = session.UtmMedium,
+                UtmCampaign = session.UtmCampaign,
+                Country = CountryOf(http, ip),
+                Device = AnalyticsDevices.FromWidth(hit.ScreenWidth),
+                Language = CleanLanguage(hit.Language),
+                VisitorHash = visitor,
+                SessionId = session.Id,
+                Value = isEvent && hit.Value is > 0 and < 1_000_000 ? Math.Round(hit.Value.Value, 2) : null,
+            }, ct);
+        }
+
+        private async Task<bool> AddSafelyAsync(AnalyticsEvent e, CancellationToken ct)
+        {
             try
             {
-                await _repository.AddAsync(new AnalyticsEvent
-                {
-                    OccurredAt = nowUtc,
-                    Day = day,
-                    Kind = isEvent ? AnalyticsKinds.Event : AnalyticsKinds.Page,
-                    Name = isEvent ? hit.Name : null,
-                    Path = path,
-                    ArtworkSlug = artwork,
-                    ExhibitionSlug = exhibition,
-                    Channel = session.Source.Channel,
-                    ReferrerDomain = Clip(session.Source.Domain, 120),
-                    UtmSource = session.UtmSource,
-                    UtmMedium = session.UtmMedium,
-                    UtmCampaign = session.UtmCampaign,
-                    Country = CountryOf(http, ip),
-                    Device = AnalyticsDevices.FromWidth(hit.ScreenWidth),
-                    Language = CleanLanguage(hit.Language),
-                    VisitorHash = visitor,
-                    SessionId = session.Id,
-                    Value = isEvent && hit.Value is > 0 and < 1_000_000 ? Math.Round(hit.Value.Value, 2) : null,
-                }, ct);
+                await _repository.AddAsync(e, ct);
+                return true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -126,15 +161,12 @@ namespace Mimiarte.Api.Services.Analytics
                 _logger.LogWarning(ex, "Fréquentation : enregistrement impossible.");
                 return false;
             }
-            return true;
         }
 
-        public static bool IsBot(string? userAgent) =>
-            string.IsNullOrWhiteSpace(userAgent) || userAgent.Length < 20 || BotPattern.IsMatch(userAgent);
+        public static bool IsBot(string? userAgent) => AnalyticsExclusion.IsBotUserAgent(userAgent);
 
         /// <summary>Pages de l'équipe et de connexion : jamais comptées.</summary>
-        public static bool IsExcluded(string path) =>
-            path == "/admin" || path.StartsWith("/admin/") || path.StartsWith("/auth/") || path == "/auth" || path.StartsWith("/api/");
+        public static bool IsExcluded(string path) => AnalyticsExclusion.IsExcludedPath(path);
 
         /// <summary>
         /// Chemin sans paramètres ni ancre (ils peuvent contenir des jetons ou des adresses e-mail),

@@ -20,7 +20,20 @@ namespace Mimiarte.Domain.Analytics
         public IReadOnlyList<AnalyticsHour> Hours { get; set; } = Array.Empty<AnalyticsHour>();
         /// <summary>Les dernières visites de la période, avec leur heure (anonymes : ni IP ni identité).</summary>
         public IReadOnlyList<AnalyticsVisit> RecentVisits { get; set; } = Array.Empty<AnalyticsVisit>();
+        /// <summary>Pages vues NON comptées (robots, équipe, administration), gardées à part.</summary>
+        public AnalyticsExcluded Excluded { get; set; } = new();
     }
+
+    /// <summary>Compteur « robots / équipe exclus » : pages vues et visiteurs (empreinte du jour) écartés des chiffres.</summary>
+    public class AnalyticsExcluded
+    {
+        public int Pageviews { get; set; }
+        public int Visitors { get; set; }
+        /// <summary>Par raison : robot, equipe, admin (Key = raison).</summary>
+        public IReadOnlyList<AnalyticsExcludedReason> Reasons { get; set; } = Array.Empty<AnalyticsExcludedReason>();
+    }
+
+    public record AnalyticsExcludedReason(string Reason, int Pageviews, int Visitors);
 
     public record AnalyticsHour(int Hour, int Visits, int Pageviews);
 
