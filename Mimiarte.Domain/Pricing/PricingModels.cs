@@ -87,6 +87,24 @@ namespace Mimiarte.Domain.Pricing
         /// <summary>Frais de paiement estimés (Stripe, cartes européennes) : pourcentage du prix TTC + montant fixe.</summary>
         public decimal PaymentFeePercent { get; set; } = 1.5m;
         public decimal PaymentFeeFixed { get; set; } = 0.25m;
+
+        // Marges minimales (R064 / R065, Min's 24/12/2026 05:14). Bornes contrôlées au démarrage de l'API
+        // (MarginFees.Problems) : 50 % et 35 % au moins, seuil jamais sous 4 600 cm².
+
+        /// <summary>Marge minimale générale (R064).</summary>
+        public decimal MinMarginRate { get; set; } = 0.50m;
+
+        /// <summary>Marge minimale des grandes toiles (R065).</summary>
+        public decimal LargeCanvasMinMarginRate { get; set; } = 0.35m;
+
+        /// <summary>Surface RÉELLE (cm²) à partir de laquelle une toile est « grande » (R065) ; il ne peut que monter.</summary>
+        public decimal LargeCanvasMinAreaCm2 { get; set; } = MarginFees.DefaultLargeCanvasMinAreaCm2;
+
+        /// <summary>Frais et marges minimales de ces réglages, pour le plancher de prix (moteur et grille : les mêmes).</summary>
+        public MarginFees ToMarginFees() => new(
+            SocialRate: SocialContributionRate, PaymentRate: PaymentFeePercent / 100m, PaymentFixed: PaymentFeeFixed,
+            SupplierVatRate: VatRate, VatFranchise: VatFranchise, MinMarginRate: MinMarginRate,
+            LargeCanvasMinMarginRate: LargeCanvasMinMarginRate, LargeCanvasMinAreaCm2: LargeCanvasMinAreaCm2);
     }
 
     public class SuggestedLevel

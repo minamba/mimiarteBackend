@@ -28,6 +28,8 @@
     <None Include="..\Mimiarte\Exhibitions\exposition-defaut.json" Link="Exhibitions\exposition-defaut.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Grilles de port Printumo COMPLÈTES relevées le 23/12/2026 (https://printumo.com/shipping/download, publiques). -->
     <None Include="Orders\Fixtures\*.csv" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Échelle premium validée (.md, .csv) et relevé public des 52 offres du 24/12/2026. -->
+    <None Include="Pricing\Fixtures\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

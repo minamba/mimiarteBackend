@@ -10,7 +10,11 @@ namespace Mimiarte.Domain.Pricing
     ///   avec l'œuvre, premier cadre (noir), sans passe-partout. Elle porte le prix saisi dans l'admin.
     /// - Toute autre combinaison : prix de base + (coût de la combinaison − coût de la base) × coefficient × (1 + TVA),
     ///   arrondi à un prix en 9 €. Les coûts incluent la livraison (offerte au client).
-    /// - Jamais en dessous de 1,3 × le coût TTC : une option moins chère reste rentable.
+    /// - Jamais sous le plancher de marge de la tranche (<see cref="MarginFloor"/>, R064 / R065, Min's 24/12/2026) : 50 % au
+    ///   moins, 35 % pour une toile d'au moins 4 600 cm² de surface RÉELLE (<see cref="FormatArea"/>, la même que la grille),
+    ///   arrondi au 9 SUPÉRIEUR. Remplace l'ancien « 1,3 × le coût TTC ».
+    /// - Grille de prix par format (<see cref="PriceLadderPricing"/>) : appliquée APRÈS ce calcul, par OfferContext ; ce
+    ///   moteur ne fixe plus que les combinaisons hors grille.
     /// - Formats : seulement ceux dont les proportions sont à 3 % au plus de celles de l'œuvre
     ///   (règle prioritaire de Min's, 17/12/2026 : |format ÷ image − 1| ≤ RatioTolerance, grand côté ÷ petit côté).
     ///   Aucun repli sur une famille « proche » : sans format à 3 %, le support n'est pas proposé pour cette œuvre,
@@ -21,7 +25,6 @@ namespace Mimiarte.Domain.Pricing
     public static class PricingEngine
     {
         private const double ASeriesRatio = 1.41421356;
-        private const decimal MinMarginOnCost = 1.3m;
 
         public static ArtworkOffer BuildOffer(
             decimal? basePrice,
@@ -30,7 +33,8 @@ namespace Mimiarte.Domain.Pricing
             IReadOnlyList<PrintCost> costs,
             PricingSettings settings,
             Func<PrintSpec, bool> providerSupports,
-            (int Width, int Height)? printPixels = null)
+            (int Width, int Height)? printPixels = null,
+            IReadOnlyList<PriceLadderEntry>? ladder = null)   // dimensions réelles des formats (surface du plancher)
         {
             var ratio = imageRatio > 0 && double.IsFinite(imageRatio) ? imageRatio : 4.0 / 3.0;
             var landscape = ratio >= 1;
@@ -103,7 +107,7 @@ namespace Mimiarte.Domain.Pricing
                     var optionCents = bare == default ? 0 : Math.Max(0, c.CostCents - bare.CostCents);
                     var sized = refMarket > 0 ? basis * MarketPrice(c.Support, c.Size, settings) / refMarket : basis;
                     price = RoundTo9(sized + optionCents / 100m * settings.Coefficient * (1 + settings.VatRate));
-                    var floor = RoundUpTo9(c.CostCents / 100m * (1 + settings.VatRate) * MinMarginOnCost);
+                    var floor = FloorPrice(c.Support, c.Size, c.CostCents, settings, ladder);
                     price = Math.Max(price, floor);
                 }
                 return new OfferPrice(c.Support, c.Size, c.Frame, c.Mat, price, c.CostCents);
@@ -111,6 +115,13 @@ namespace Mimiarte.Domain.Pricing
 
             var reference = prices.First(p => p.Support == refCombo.Support && p.Size == refCombo.Size && p.Frame == refCombo.Frame && p.Mat == null);
             return new ArtworkOffer(supports, prices, reference, FreeShipping: true);
+        }
+
+        /// <summary>Plancher de marge d'un format (coût HT, port compris) : taux de sa tranche, au 9 supérieur.</summary>
+        public static decimal FloorPrice(string support, string sizeCode, int costCentsHt, PricingSettings s, IReadOnlyList<PriceLadderEntry>? ladder = null)
+        {
+            var fees = s.ToMarginFees();
+            return MarginFloor.MinPrice(MarginFloor.PaidCost(costCentsHt / 100m, fees), fees, support, sizeCode, ladder);
         }
 
         /// <summary>
@@ -127,12 +138,13 @@ namespace Mimiarte.Domain.Pricing
 
         /// <summary>
         /// Prix de départ conseillé pour un niveau (Accessible, Conseillé, Premium) : prix de marché de la version de base × facteur,
-        /// arrondi en 9, et jamais sous le coût réel × MinSuggestedOnCost (marge saine sur un petit format).
+        /// arrondi en 9, et jamais sous le coût réel × MinSuggestedOnCost ni sous le plancher de marge de la tranche (R064 / R065).
         /// </summary>
         public static decimal SuggestBasePrice(OfferPrice reference, decimal factor, PricingSettings s)
         {
             var market = MarketPrice(reference.Support, reference.Size, s) * factor;
-            var minimum = RoundUpTo9(CostPaid(reference.CostCents, s) * s.MinSuggestedOnCost);
+            var minimum = Math.Max(RoundUpTo9(CostPaid(reference.CostCents, s) * s.MinSuggestedOnCost),
+                FloorPrice(reference.Support, reference.Size, reference.CostCents, s));
             return Math.Max(RoundTo9(market), minimum);
         }
 
