@@ -214,7 +214,11 @@ builder.Services.AddScoped<Mimiarte.Api.Pricing.PricingSettingsProvider>();
 builder.Services.AddScoped<Mimiarte.Api.Pricing.IOfferCalculator, Mimiarte.Api.Pricing.OfferCalculator>();
 builder.Services.AddScoped<IPricingService, PricingService>();
 // Grille de prix par format (admin Tarifs, onglet « Échelle », super-admin seul).
-builder.Services.AddScoped<Mimiarte.Domain.Pricing.IPriceLadderRepository, Mimiarte.Dal.Repositories.PriceLadderRepository>();
+builder.Services.AddSingleton<Mimiarte.Domain.Pricing.PriceLadderCache>();   // dernière grille lue avec succès : sert si la base ne répond plus
+builder.Services.AddScoped<Mimiarte.Dal.Repositories.PriceLadderRepository>();
+builder.Services.AddScoped<Mimiarte.Domain.Pricing.IPriceLadderRepository>(sp => new Mimiarte.Domain.Pricing.CachedPriceLadderRepository(
+    sp.GetRequiredService<Mimiarte.Dal.Repositories.PriceLadderRepository>(), sp.GetRequiredService<Mimiarte.Domain.Pricing.PriceLadderCache>(),
+    (m, ex) => sp.GetRequiredService<ILogger<Mimiarte.Domain.Pricing.PriceLadderCache>>().LogWarning(ex, "{Message}", m)));
 builder.Services.AddScoped<Mimiarte.Domain.Pricing.IPriceLadderCosts, Mimiarte.Api.Services.Pricing.PriceLadderCosts>();
 builder.Services.AddScoped<Mimiarte.Domain.Pricing.IPriceLadderAlerts, Mimiarte.Api.Services.Pricing.PriceLadderAlerts>();
 // Réglages EN VIGUEUR (statut fiscal choisi dans l'admin compris), les mêmes que ceux du moteur et des coûts.

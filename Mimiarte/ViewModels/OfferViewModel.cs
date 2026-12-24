@@ -8,6 +8,8 @@ namespace Mimiarte.Api.ViewModels
         public OfferPriceViewModel? Reference { get; set; }
         public bool FreeShipping { get; set; }
         public string Currency { get; set; } = "EUR";
+        /// <summary>Faux seulement si la grille de prix et sa copie en mémoire sont illisibles : le devis répondrait 503, la fiche désactive l'achat.</summary>
+        public bool OrderAvailable { get; set; }
     }
 
     public class OfferSupportViewModel

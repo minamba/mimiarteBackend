@@ -91,7 +91,7 @@ namespace Mimiarte.Api.Builders.impl
             var context = await _offers.LoadAsync();
             var offer = context.Build(artwork);
             if (context.Costs.Count == 0) _logger.LogWarning("Aucun coût pour le fournisseur {Provider} : importez la grille de tarifs.", ProviderName);
-            return ToViewModel(offer);
+            return ToViewModel(offer, PriceLadderAvailability.OrderAvailable(context.Ladder));
         }
 
         public async Task<object> GetAdminAsync()
@@ -279,8 +279,9 @@ namespace Mimiarte.Api.Builders.impl
                 : OperationResult<PrintCostViewModel>.Ok(ToViewModel(updated));
         }
 
-        private static OfferViewModel ToViewModel(ArtworkOffer offer) => new()
+        private static OfferViewModel ToViewModel(ArtworkOffer offer, bool orderAvailable) => new()
         {
+            OrderAvailable = orderAvailable,
             FreeShipping = offer.FreeShipping,
             Supports = offer.Supports.Select(s => new OfferSupportViewModel
             {

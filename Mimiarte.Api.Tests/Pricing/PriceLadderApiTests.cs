@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Mimiarte.Api.Builders.impl;
 using Mimiarte.Api.Controllers;
 using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Request;
@@ -69,6 +70,9 @@ namespace Mimiarte.Api.Tests.Pricing
         private sealed class Bench
         {
             public FakeLadder Ladder { get; } = new();
+            /// <summary>Copie en mémoire de la grille (singleton dans l'API) et le dépôt qui l'utilise, comme Program.cs.</summary>
+            public PriceLadderCache Cache { get; } = new();
+            public IPriceLadderRepository Repo => new CachedPriceLadderRepository(Ladder, Cache);
             /// <summary>Un coût par (support, format, encadré) de l'échelle : 10 € + 5 € de port.</summary>
             public List<PrintCost> Costs { get; } = PriceLadderSeedData.Rows
                 .Select(r => (r.Support, r.Size, Framed: r.Finish != PriceLadderFinishes.CanvasBare)).Distinct()
@@ -99,11 +103,11 @@ namespace Mimiarte.Api.Tests.Pricing
             }
 
             public OfferCalculator Offers() => new(Pricing(), new Mock<IFulfillmentProviderResolver>().Object, Fulfillment(), Settings(),
-                Ladder, NullLogger<OfferCalculator>.Instance);
+                Repo, NullLogger<OfferCalculator>.Instance);
 
             public PriceLadderCosts LadderCosts() => new(Pricing(), Fulfillment(), Settings());
             public MarginFees Fees => PriceLadderFees.From(Options);
-            public PriceLadderService Service() => new(Ladder, LadderCosts(), Alerts.Object, Fees);
+            public PriceLadderService Service() => new(Repo, LadderCosts(), Alerts.Object, Fees);
             public PriceLadderCostSync Sync() => new(Service(), Recorder.Object, NullLogger<PriceLadderCostSync>.Instance);
 
             public (PaymentTestKit Kit, CheckoutController Controller) Checkout(Artwork artwork, IPromoCodeStore? codes = null)
@@ -123,7 +127,7 @@ namespace Mimiarte.Api.Tests.Pricing
                 var access = new Mock<IAdminAccessReader>();
                 access.Setup(a => a.GetProfileAsync(It.IsAny<ClaimsPrincipal>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(superAdmin is { } s ? AccessProfile.Create("u1", "x@test", s, 1, "Rôle", SystemRoles.Admin, null) : null);
-                return new AdminPriceLadderController(Service(), Ladder, LadderCosts(), Fees, access.Object)
+                return new AdminPriceLadderController(Service(), Repo, LadderCosts(), Fees, access.Object)
                 { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
             }
         }
@@ -385,6 +389,96 @@ namespace Mimiarte.Api.Tests.Pricing
             bench.Ladder.Broken = true;
             await bench.Sync().AfterImportAsync();   // journalisé, aucune exception
             bench.Alerts.VerifyNoOtherCalls();
+        }
+
+        // ------------------------------------------------------------------ copie en mémoire (Min's, Telegram 24/12 12:43)
+
+        private static async Task<decimal> QuoteSubtotal(CheckoutController controller, string size)
+        {
+            var quote = Assert.IsType<OkObjectResult>(await controller.Quote(new CartQuoteRequest { Lines = Line(size) }));
+            return JsonSerializer.SerializeToElement(quote.Value).GetProperty("subtotal").GetDecimal();
+        }
+
+        [Fact]
+        public async Task Base_en_panne_apres_une_lecture_devis_commande_et_Stripe_au_prix_de_la_grille_sans_503()
+        {
+            var bench = new Bench();
+            var price = bench.Ladder.Rows.Single(r => r.Ratio == "1:1" && r.Finish == PriceLadderFinishes.CanvasBare && r.Size == "70x70").Price;
+            await bench.Offers().LoadAsync();   // une lecture réussie (première fiche vue)
+            bench.Ladder.Broken = true;
+            var (kit, controller) = bench.Checkout(Art(3000, 3000));
+
+            Assert.Equal(price, await QuoteSubtotal(controller, "70x70"));
+            Order? sent = null;
+            kit.Payments.Setup(p => p.CreateSessionAsync(It.IsAny<Order>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
+                    It.IsAny<IReadOnlyDictionary<int, string>?>(), It.IsAny<CancellationToken>()))
+                .Callback((Order o, string _, string _, string? _, IReadOnlyDictionary<int, string>? _, CancellationToken _) => sent = o)
+                .ReturnsAsync(new PaymentSession("cs_1", "https://checkout.stripe.test/cs_1"));
+            Assert.IsType<OkObjectResult>(await controller.Create(Order("70x70")));
+            Assert.Equal(price * 100L, sent!.Items.Single().UnitPriceCents);
+
+            var context = await bench.Offers().LoadAsync();
+            Assert.True(PriceLadderAvailability.OrderAvailable(context.Ladder));
+            Assert.Equal(price, context.BuildForOrder(Art(3000, 3000)).Prices.First(p => p.Support == "toile" && p.Size == "70x70" && p.Frame == "aucun").Price);
+        }
+
+        [Fact]
+        public async Task Sans_grille_ni_copie_indicateur_commande_indisponible_et_503()
+        {
+            var bench = new Bench();
+            bench.Ladder.Broken = true;   // démarrage à froid, base en panne
+            var context = await bench.Offers().LoadAsync();
+            Assert.False(PriceLadderAvailability.OrderAvailable(context.Ladder));
+            Assert.NotEmpty(context.Build(Art(3000, 3000)).Prices);   // la fiche s'affiche quand même
+            var (_, controller) = bench.Checkout(Art(3000, 3000));
+            Assert.Equal(503, Assert.IsType<ObjectResult>(await controller.Quote(new CartQuoteRequest { Lines = Line("70x70") })).StatusCode);
+        }
+
+        [Fact]
+        public async Task Modification_admin_puis_base_en_panne_le_devis_suit_le_nouveau_prix()
+        {
+            var bench = new Bench();
+            var row = bench.Ladder.Rows.Single(r => r.Ratio == "1:1" && r.Finish == PriceLadderFinishes.CanvasBare && r.Size == "50x50");
+            await bench.Offers().LoadAsync();
+            Assert.IsType<OkObjectResult>(await bench.Admin(true).Put(row.Id, new(219), default));   // 209 → 219
+            bench.Ladder.Broken = true;
+            var (_, controller) = bench.Checkout(Art(3000, 3000));
+            Assert.Equal(219m, await QuoteSubtotal(controller, "50x50"));   // jamais l'ancien 209
+        }
+
+        /// <summary>GET api/artworks/slug/{slug}/offer par le VRAI contrôleur et le vrai constructeur de vue, en JSON comme l'API.</summary>
+        private static async Task<JsonElement> PublicOffer(Bench bench)
+        {
+            var artwork = Art(3000, 3000);
+            var artworks = new Mock<IArtworkService>();
+            artworks.Setup(a => a.GetArtworkBySlugAsync(artwork.Slug)).ReturnsAsync(artwork);
+            // Dépendances inutiles à l'offre publique : absentes.
+            var builder = new PricingViewModelBuilder(artworks.Object, null!, null!, null!, null!, null!, null!, null!, null!, bench.Offers(), null!,
+                NullLogger<PricingViewModelBuilder>.Instance);
+            var result = await new PricingController(builder, NullLogger<PricingController>.Instance).GetOffer(artwork.Slug);
+            return JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+
+        [Fact]
+        public async Task Offre_publique_orderAvailable_faux_sans_grille_ni_copie_vrai_avec_la_copie()
+        {
+            var cold = new Bench();
+            cold.Ladder.Broken = true;   // démarrage à froid, grille illisible
+            var offer = await PublicOffer(cold);
+            Assert.False(offer.GetProperty("orderAvailable").GetBoolean());
+            Assert.NotEqual(0, offer.GetProperty("prices").GetArrayLength());   // les prix restent affichés
+
+            var warm = new Bench();
+            var before = await PublicOffer(warm);
+            Assert.True(before.GetProperty("orderAvailable").GetBoolean());
+            warm.Ladder.Broken = true;
+            var after = await PublicOffer(warm);
+            Assert.True(after.GetProperty("orderAvailable").GetBoolean());
+            Assert.Equal(before.GetRawText(), after.GetRawText());   // mêmes prix, même réponse
+
+            // Un seul champ ajouté à la réponse publique.
+            Assert.Equal(new[] { "currency", "freeShipping", "orderAvailable", "prices", "reference", "supports" },
+                after.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
         }
 
         // ------------------------------------------------------------------ prix pratiqués (prix barré légal)
