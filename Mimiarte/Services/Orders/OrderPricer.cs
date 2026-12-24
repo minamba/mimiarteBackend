@@ -30,7 +30,8 @@ namespace Mimiarte.Api.Services.Orders
 
     /// <summary>
     /// Recalcule chaque ligne avec l'offre réelle de l'œuvre : même calcul que la fiche œuvre
-    /// (OfferContext.Build, partagé avec PricingViewModelBuilder.GetOfferAsync), donc même prix que celui affiché.
+    /// (OfferContext, partagé avec PricingViewModelBuilder.GetOfferAsync), donc même prix que celui affiché.
+    /// Grille de prix illisible : devis et commande REFUSÉS (PriceLadderUnavailableException → 503), jamais un prix recalculé.
     /// Une combinaison absente de l'offre (format retiré, œuvre dépubliée, fournisseur incapable…) est refusée.
     /// </summary>
     public class OrderPricer : IOrderPricer
@@ -54,7 +55,8 @@ namespace Mimiarte.Api.Services.Orders
 
         public async Task<IReadOnlyList<PricedLine>> PriceAsync(IReadOnlyList<CheckoutLine> lines)
         {
-            var context = await _offers.LoadAsync();   // même calcul que la fiche œuvre (OfferContext.Build)
+            var context = await _offers.LoadAsync();   // même calcul que la fiche œuvre (OfferContext)
+            PriceLadderPricing.RequireForOrder(context.Ladder ?? PriceLadderSnapshot.Unreadable);
             var offers = new Dictionary<int, (Domain.Models.Artwork Artwork, ArtworkOffer Offer)>();
             var result = new List<PricedLine>();
 
@@ -71,7 +73,7 @@ namespace Mimiarte.Api.Services.Orders
 
                 if (!offers.TryGetValue(artwork.Id, out var cached))
                 {
-                    cached = (artwork, context.Build(artwork));
+                    cached = (artwork, context.BuildForOrder(artwork));
                     offers[artwork.Id] = cached;
                 }
 

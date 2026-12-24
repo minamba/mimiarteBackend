@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Mimiarte.Api.Request;
 using Mimiarte.Api.Services.Orders;
 using Mimiarte.Api.Utils;
+using Mimiarte.Domain.Pricing;
 using Swashbuckle.AspNetCore.Annotations;
 
 namespace Mimiarte.Api.Controllers
@@ -29,11 +30,23 @@ namespace Mimiarte.Api.Controllers
 
         [HttpPost("quote")]
         [SwaggerResponse(200, "Panier recalculé : prix réels, lignes indisponibles, total, mention TVA, moyen de paiement")]
+        [SwaggerResponse(503, "Grille de prix illisible : réessayer (aucun prix de remplacement)")]
         public async Task<IActionResult> Quote([FromBody] CartQuoteRequest request)
         {
             Response.Headers.CacheControl = "no-store";
+            try   // R075 : lignes de Min's laissées telles quelles (non ré-indentées)
+            {
             // Code promo trop essayé (anti force brute) : le panier répond quand même, promoCode.errorCode = PROMO_TOO_MANY.
             return Ok(await _checkout.QuoteAsync(request, User.ToCustomerIdentity(), ClientIp));
+            }
+            catch (PriceLadderUnavailableException ex) { return PricesUnavailable(ex); }
+        }
+
+        /// <summary>Grille de prix illisible : rien n'est créé ni débité, le client peut réessayer.</summary>
+        private IActionResult PricesUnavailable(PriceLadderUnavailableException ex)
+        {
+            _logger.LogError(ex, "Devis ou commande refusé : grille de prix illisible.");
+            return StatusCode(503, new { code = "PRIX_INDISPONIBLES", message = PriceLadderUnavailableException.ClientMessage });
         }
 
         [HttpGet("shipping")]
@@ -56,6 +69,7 @@ namespace Mimiarte.Api.Controllers
         [SwaggerResponse(400, "Panier ou coordonnées invalides")]
         [SwaggerResponse(409, "Achats suspendus (mode du site), paiement indisponible, ou maintenance (code PAIEMENT_MAINTENANCE)")]
         [SwaggerResponse(429, "Trop de codes promo inconnus essayés depuis cette adresse (code PROMO_TOO_MANY)")]
+        [SwaggerResponse(503, "Grille de prix illisible : aucune commande créée, réessayer")]
         public async Task<IActionResult> Create([FromBody] CheckoutRequest request)
         {
             try
@@ -75,6 +89,10 @@ namespace Mimiarte.Api.Controllers
                     // Code promo refusé : code = PROMO_* (contrat API ↔ site) ; autres refus : code null.
                     _ => BadRequest(new { code = result.Code, message = result.Message }),
                 };
+            }
+            catch (PriceLadderUnavailableException ex)
+            {
+                return PricesUnavailable(ex);
             }
             catch (Exception ex)
             {

@@ -154,6 +154,9 @@ namespace Mimiarte.Api.Services.Promotions
             var context = await sp.GetRequiredService<IOfferCalculator>().LoadAsync();
             var store = sp.GetRequiredService<IPromotionStore>();
             var offers = await store.ListOffersAsync(ct);
+            // Grille de prix illisible : les prix de repli affichés ne sont pas des prix pratiqués (aucune vente possible).
+            // Rien n'est relevé ; nouvel essai dans 10 minutes, les bornes manquées sont rejouées.
+            if (context.Ladder is { Readable: false }) return (0, nowUtc.AddMinutes(10));
             var ids = artworks.Select(a => a.Id).ToList();
             var history = ids.Count == 0 ? new Dictionary<(int, string), IReadOnlyList<PricePoint>>() : await store.PriceHistoryAsync(ids, ct);
             var instants = PriceVariant.Instants(offers, nowUtc - ReplayWindow, nowUtc);

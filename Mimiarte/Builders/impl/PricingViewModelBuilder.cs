@@ -23,12 +23,15 @@ namespace Mimiarte.Api.Builders.impl
         private readonly IFiscalProfileRepository _fiscal;
         private readonly PricingSettingsProvider _provider;
         private readonly IOfferCalculator _offers;
+        private readonly Mimiarte.Api.Services.Pricing.PriceLadderCostSync _ladderSync;
         private readonly ILogger<PricingViewModelBuilder> _logger;
 
         public PricingViewModelBuilder(IArtworkService artworks, IPricingService pricing, IFulfillmentProviderResolver providers,
             IEnumerable<IFulfillmentPriceSource> priceSources, IOptionsSnapshot<FulfillmentOptions> fulfillment,
-            IOptionsSnapshot<PricingOptions> settings, PriceImportScheduler scheduler, IFiscalProfileRepository fiscal, PricingSettingsProvider provider, IOfferCalculator offers, ILogger<PricingViewModelBuilder> logger)
+            IOptionsSnapshot<PricingOptions> settings, PriceImportScheduler scheduler, IFiscalProfileRepository fiscal, PricingSettingsProvider provider, IOfferCalculator offers,
+            Mimiarte.Api.Services.Pricing.PriceLadderCostSync ladderSync, ILogger<PricingViewModelBuilder> logger)
         {
+            _ladderSync = ladderSync;
             _offers = offers;
             _scheduler = scheduler;
             _artworks = artworks;
@@ -44,17 +47,6 @@ namespace Mimiarte.Api.Builders.impl
 
         /// <summary>Fournisseur dont on utilise les coûts : celui configuré (même si sa clé manque encore).</summary>
         private string ProviderName => _fulfillment.Value.Provider;
-
-        /// <summary>
-        /// Réglages de prix avec le statut fiscal en vigueur : celui choisi dans l'admin s'il existe,
-        /// sinon celui de la configuration (Pricing:VatFranchise, Pricing:SocialContributionRate).
-        /// </summary>
-        /// <summary>Réglages en vigueur : configuration + statut fiscal et repères de marché choisis dans l'admin.</summary>
-        private async Task<(PricingOptions Settings, FiscalProfile? Profile)> SettingsAsync()
-        {
-            var (o, fiscal, _) = await _provider.GetAsync();
-            return (o, fiscal);
-        }
 
         /// <summary>Formats témoins affichés sur la page Tarifs pour visualiser la courbe des prix de marché.</summary>
         private static readonly (string Support, string[] Sizes)[] MarketSamples =
@@ -149,10 +141,11 @@ namespace Mimiarte.Api.Builders.impl
         public async Task<object> GetAdviceAsync(double ratio, decimal? price, int? width = null, int? height = null, bool hd = false)
         {
             (int, int)? pixels = width is > 0 && height is > 0 ? (width.Value, height.Value) : null;
-            var (settings, _) = await SettingsAsync();
-            var costs = await _pricing.GetCostsAsync(ProviderName);
-            var provider = _providers.Get(ProviderName);
-            bool Supports(PrintSpec spec) => provider?.Supports(spec) ?? true;
+            // Mêmes coûts, réglages, fournisseur et grille de prix que l'offre publique.
+            var context = await _offers.LoadAsync();
+            var settings = context.Settings;
+            var costs = context.Costs;
+            var Supports = context.ProviderSupports;
 
             // La version de base ne dépend pas du prix : on la cherche avec un prix fictif.
             var probe = PricingEngine.BuildOffer(100m, ratio, MimiarteCatalog.Supports, costs, settings, Supports, pixels);
@@ -204,7 +197,12 @@ namespace Mimiarte.Api.Builders.impl
             object? current = null;
             if (price is > 0)
             {
-                var offer = PricingEngine.BuildOffer(price, ratio, MimiarteCatalog.Supports, costs, settings, Supports, pixels);
+                // Prix réellement vendus : ceux de la grille quand elle couvre la combinaison.
+                var ladder = context.Ladder ?? PriceLadderSnapshot.Unreadable;
+                var offer = OfferContext.ApplyLadder(
+                    PricingEngine.BuildOffer(price, ratio, MimiarteCatalog.Supports, costs, settings, Supports, pixels, ladder.Entries),
+                    ladder, PriceLadderRatios.Of((int)Math.Round(ratio * 100000), 100000), forOrder: false);
+                var sold = offer.Reference?.Price ?? price.Value;
                 // Une ligne par support et par format, avec le premier cadre (le prix ne dépend pas de la couleur).
                 var rows = offer.Supports.SelectMany(s => s.Sizes.Select(z =>
                 {
@@ -219,7 +217,8 @@ namespace Mimiarte.Api.Builders.impl
                 var margins = all.Select(p => (m: PricingEngine.Margin(p.Price, p.CostCents, settings), r: PricingEngine.MarginRate(p.Price, p.CostCents, settings))).ToList();
                 current = new
                 {
-                    reference = Margin(price.Value, refCost),
+                    reference = Margin(sold, refCost),
+                    fromLadder = sold != price.Value,   // prix de la version de base fixé par la grille, pas par la saisie
                     minRate = margins.Count == 0 ? 0 : margins.Min(x => x.r),
                     maxRate = margins.Count == 0 ? 0 : margins.Max(x => x.r),
                     maxMargin = margins.Count == 0 ? 0 : margins.Max(x => x.m),
@@ -265,6 +264,7 @@ namespace Mimiarte.Api.Builders.impl
             var result = await _pricing.ImportAsync(source, _settings.Value.Country, PriceImportTriggers.Manual, ct);
             _logger.LogInformation("Import manuel des tarifs {Provider} : {Success} ({Added} ajoutés, {Updated} modifiés).",
                 ProviderName, result.Success ? "réussi" : "échoué", result.Added, result.Updated);
+            if (result.Success) await _ladderSync.AfterImportAsync(ct);
             return result.Success
                 ? OperationResult<object>.Ok(new { result.Added, result.Updated, result.Message })
                 : OperationResult<object>.Invalid($"Mise à jour impossible : {result.Message}");

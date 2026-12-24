@@ -188,7 +188,7 @@ builder.Services.AddHttpClient<PrintumoPriceSource>();
 builder.Services.AddTransient<IFulfillmentPriceSource>(sp => sp.GetRequiredService<PrintumoPriceSource>());
 
 // Prix des options : grille de coûts fournisseur + règle de prix (section « Pricing »).
-builder.Services.Configure<PricingOptions>(builder.Configuration.GetSection(PricingOptions.Section));
+builder.Services.AddPricingOptions(builder.Configuration);   // marges R064 / R065 contrôlées au démarrage
 builder.Services.AddScoped<IPrintCostRepository, PrintCostRepository>();
 builder.Services.AddScoped<IFiscalProfileRepository, FiscalProfileRepository>();
 builder.Services.AddScoped<ISiteModeRepository, SiteModeRepository>();
@@ -213,6 +213,15 @@ builder.Services.AddScoped<Mimiarte.Api.Services.Ambience.AmbientSoundService>()
 builder.Services.AddScoped<Mimiarte.Api.Pricing.PricingSettingsProvider>();
 builder.Services.AddScoped<Mimiarte.Api.Pricing.IOfferCalculator, Mimiarte.Api.Pricing.OfferCalculator>();
 builder.Services.AddScoped<IPricingService, PricingService>();
+// Grille de prix par format (admin Tarifs, onglet « Échelle », super-admin seul).
+builder.Services.AddScoped<Mimiarte.Domain.Pricing.IPriceLadderRepository, Mimiarte.Dal.Repositories.PriceLadderRepository>();
+builder.Services.AddScoped<Mimiarte.Domain.Pricing.IPriceLadderCosts, Mimiarte.Api.Services.Pricing.PriceLadderCosts>();
+builder.Services.AddScoped<Mimiarte.Domain.Pricing.IPriceLadderAlerts, Mimiarte.Api.Services.Pricing.PriceLadderAlerts>();
+// Réglages EN VIGUEUR (statut fiscal choisi dans l'admin compris), les mêmes que ceux du moteur et des coûts.
+builder.Services.AddScoped(sp => Mimiarte.Api.Services.Pricing.PriceLadderFees.From(
+    sp.GetRequiredService<Mimiarte.Api.Pricing.PricingSettingsProvider>().GetAsync().GetAwaiter().GetResult().Settings));
+builder.Services.AddScoped<Mimiarte.Domain.Pricing.PriceLadderService>();
+builder.Services.AddScoped<Mimiarte.Api.Services.Pricing.PriceLadderCostSync>();
 builder.Services.AddScoped<IPricingViewModelBuilder, PricingViewModelBuilder>();
 // Mise à jour hebdomadaire des coûts fournisseur (+ au démarrage si la grille est vide).
 // Admin · Livraison : tarifs par pays et palier, chargement Printumo (bouton + lundi 06:00), alertes Telegram « Alerts ».

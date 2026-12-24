@@ -71,7 +71,10 @@ namespace Mimiarte.Api.Pricing
                 }
                 var result = await pricing.ImportAsync(source, _options.CurrentValue.Country, trigger, ct);
                 if (result.Success)
+                {
                     _logger.LogInformation("Tarifs {Provider} mis à jour ({Trigger}) : {Added} ajoutés, {Updated} modifiés.", provider, trigger, result.Added, result.Updated);
+                    await sp.GetRequiredService<Services.Pricing.PriceLadderCostSync>().AfterImportAsync(ct);
+                }
                 else
                     _logger.LogWarning("Mise à jour des tarifs {Provider} échouée ({Trigger}) : {Message}", provider, trigger, result.Message);
             }

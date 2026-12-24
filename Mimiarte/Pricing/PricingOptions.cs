@@ -17,4 +17,20 @@ namespace Mimiarte.Api.Pricing
 
         public string TimeZone { get; set; } = "Europe/Paris";
     }
+
+    public static class PricingOptionsSetup
+    {
+        /// <summary>
+        /// Section « Pricing » avec contrôle au DÉMARRAGE : marge générale sous 50 %, grandes toiles sous 35 % (ou au-dessus de
+        /// la générale), seuil sous 4 600 cm² = l'API ne démarre pas (R064 / R065).
+        /// </summary>
+        public static IServiceCollection AddPricingOptions(this IServiceCollection services, IConfiguration configuration)
+        {
+            services.AddOptions<PricingOptions>()
+                .Bind(configuration.GetSection(PricingOptions.Section))
+                .Validate(Services.Pricing.PriceLadderFees.IsValid, "Pricing : marge hors règle R064/R065")
+                .ValidateOnStart();
+            return services;
+        }
+    }
 }
