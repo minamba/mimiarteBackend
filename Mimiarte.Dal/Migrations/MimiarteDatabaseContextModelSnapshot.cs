@@ -3834,6 +3834,1878 @@ namespace Mimiarte.Dal.Migrations
                     b.ToTable("shipping_rate_changes", (string)null);
                 });
 
+            modelBuilder.Entity("Mimiarte.Domain.Pricing.PriceLadderChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("actor");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Detail")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("detail");
+
+                    b.Property<int>("EntryId")
+                        .HasColumnType("integer")
+                        .HasColumnName("entry_id");
+
+                    b.Property<string>("Finish")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("finish");
+
+                    b.Property<int>("NewPrice")
+                        .HasColumnType("integer")
+                        .HasColumnName("new_price");
+
+                    b.Property<int?>("OldPrice")
+                        .HasColumnType("integer")
+                        .HasColumnName("old_price");
+
+                    b.Property<string>("Ratio")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("ratio");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Size")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("size");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At")
+                        .HasDatabaseName("ix_price_ladder_changes_at");
+
+                    b.ToTable("price_ladder_changes", (string)null);
+                });
+
+            modelBuilder.Entity("Mimiarte.Domain.Pricing.PriceLadderEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+                    NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<int>("Id"), 1000L, null, null, null, null, null);
+
+                    b.Property<string>("Finish")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("finish");
+
+                    b.Property<decimal>("HeightCm")
+                        .HasPrecision(6, 1)
+                        .HasColumnType("numeric(6,1)")
+                        .HasColumnName("height_cm");
+
+                    b.Property<int>("Price")
+                        .HasColumnType("integer")
+                        .HasColumnName("price");
+
+                    b.Property<string>("Ratio")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("ratio");
+
+                    b.Property<string>("Size")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("size");
+
+                    b.Property<string>("Support")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("support");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<decimal>("WidthCm")
+                        .HasPrecision(6, 1)
+                        .HasColumnType("numeric(6,1)")
+                        .HasColumnName("width_cm");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Ratio", "Finish", "Size")
+                        .IsUnique()
+                        .HasDatabaseName("ux_price_ladder_cle");
+
+                    b.ToTable("price_ladder", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_price_ladder_finition", "finish IN ('papier-encadre', 'toile-nue', 'toile-cadre')");
+
+                            t.HasCheckConstraint("ck_price_ladder_prix", "price > 0 AND price % 10 = 9");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Finish = "papier-encadre",
+                            HeightCm = 50m,
+                            Price = 259,
+                            Ratio = "1:1",
+                            Size = "50x50",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50m
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Finish = "papier-encadre",
+                            HeightCm = 70m,
+                            Price = 389,
+                            Ratio = "1:1",
+                            Size = "70x70",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 70m
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Finish = "papier-encadre",
+                            HeightCm = 100m,
+                            Price = 679,
+                            Ratio = "1:1",
+                            Size = "100x100",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 100m
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Finish = "toile-nue",
+                            HeightCm = 20.3m,
+                            Price = 79,
+                            Ratio = "1:1",
+                            Size = "20x20",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 20.3m
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Finish = "toile-nue",
+                            HeightCm = 30.5m,
+                            Price = 119,
+                            Ratio = "1:1",
+                            Size = "30x30",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30.5m
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Finish = "toile-nue",
+                            HeightCm = 50.8m,
+                            Price = 209,
+                            Ratio = "1:1",
+                            Size = "50x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50.8m
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Finish = "toile-nue",
+                            HeightCm = 71.1m,
+                            Price = 329,
+                            Ratio = "1:1",
+                            Size = "70x70",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 71.1m
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Finish = "toile-nue",
+                            HeightCm = 81.3m,
+                            Price = 339,
+                            Ratio = "1:1",
+                            Size = "80x80",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 81.3m
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Finish = "toile-nue",
+                            HeightCm = 101.6m,
+                            Price = 349,
+                            Ratio = "1:1",
+                            Size = "100x100",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 10,
+                            Finish = "toile-nue",
+                            HeightCm = 121.9m,
+                            Price = 389,
+                            Ratio = "1:1",
+                            Size = "120x120",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 121.9m
+                        },
+                        new
+                        {
+                            Id = 11,
+                            Finish = "toile-nue",
+                            HeightCm = 134.6m,
+                            Price = 399,
+                            Ratio = "1:1",
+                            Size = "135x135",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 134.6m
+                        },
+                        new
+                        {
+                            Id = 12,
+                            Finish = "toile-cadre",
+                            HeightCm = 20.3m,
+                            Price = 129,
+                            Ratio = "1:1",
+                            Size = "20x20",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 20.3m
+                        },
+                        new
+                        {
+                            Id = 13,
+                            Finish = "toile-cadre",
+                            HeightCm = 30.5m,
+                            Price = 169,
+                            Ratio = "1:1",
+                            Size = "30x30",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30.5m
+                        },
+                        new
+                        {
+                            Id = 14,
+                            Finish = "toile-cadre",
+                            HeightCm = 50.8m,
+                            Price = 309,
+                            Ratio = "1:1",
+                            Size = "50x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50.8m
+                        },
+                        new
+                        {
+                            Id = 15,
+                            Finish = "toile-cadre",
+                            HeightCm = 71.1m,
+                            Price = 399,
+                            Ratio = "1:1",
+                            Size = "70x70",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 71.1m
+                        },
+                        new
+                        {
+                            Id = 16,
+                            Finish = "toile-cadre",
+                            HeightCm = 81.3m,
+                            Price = 419,
+                            Ratio = "1:1",
+                            Size = "80x80",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 81.3m
+                        },
+                        new
+                        {
+                            Id = 17,
+                            Finish = "toile-cadre",
+                            HeightCm = 101.6m,
+                            Price = 449,
+                            Ratio = "1:1",
+                            Size = "100x100",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 18,
+                            Finish = "toile-cadre",
+                            HeightCm = 121.9m,
+                            Price = 519,
+                            Ratio = "1:1",
+                            Size = "120x120",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 121.9m
+                        },
+                        new
+                        {
+                            Id = 19,
+                            Finish = "toile-cadre",
+                            HeightCm = 134.6m,
+                            Price = 549,
+                            Ratio = "1:1",
+                            Size = "135x135",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 134.6m
+                        },
+                        new
+                        {
+                            Id = 20,
+                            Finish = "papier-encadre",
+                            HeightCm = 30.5m,
+                            Price = 119,
+                            Ratio = "2:3",
+                            Size = "30.5x20.3",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 20.3m
+                        },
+                        new
+                        {
+                            Id = 21,
+                            Finish = "papier-encadre",
+                            HeightCm = 20.3m,
+                            Price = 119,
+                            Ratio = "3:2",
+                            Size = "30.5x20.3",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30.5m
+                        },
+                        new
+                        {
+                            Id = 22,
+                            Finish = "papier-encadre",
+                            HeightCm = 91.4m,
+                            Price = 419,
+                            Ratio = "2:3",
+                            Size = "91.4x61",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 61m
+                        },
+                        new
+                        {
+                            Id = 23,
+                            Finish = "papier-encadre",
+                            HeightCm = 61m,
+                            Price = 419,
+                            Ratio = "3:2",
+                            Size = "91.4x61",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 91.4m
+                        },
+                        new
+                        {
+                            Id = 24,
+                            Finish = "toile-nue",
+                            HeightCm = 30.5m,
+                            Price = 89,
+                            Ratio = "2:3",
+                            Size = "30x20",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 20.3m
+                        },
+                        new
+                        {
+                            Id = 25,
+                            Finish = "toile-nue",
+                            HeightCm = 20.3m,
+                            Price = 89,
+                            Ratio = "3:2",
+                            Size = "30x20",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30.5m
+                        },
+                        new
+                        {
+                            Id = 26,
+                            Finish = "toile-nue",
+                            HeightCm = 45.7m,
+                            Price = 149,
+                            Ratio = "2:3",
+                            Size = "45x30",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30.5m
+                        },
+                        new
+                        {
+                            Id = 27,
+                            Finish = "toile-nue",
+                            HeightCm = 30.5m,
+                            Price = 149,
+                            Ratio = "3:2",
+                            Size = "45x30",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 45.7m
+                        },
+                        new
+                        {
+                            Id = 28,
+                            Finish = "toile-nue",
+                            HeightCm = 61m,
+                            Price = 209,
+                            Ratio = "2:3",
+                            Size = "60x40",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 40.6m
+                        },
+                        new
+                        {
+                            Id = 29,
+                            Finish = "toile-nue",
+                            HeightCm = 40.6m,
+                            Price = 209,
+                            Ratio = "3:2",
+                            Size = "60x40",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 61m
+                        },
+                        new
+                        {
+                            Id = 30,
+                            Finish = "toile-nue",
+                            HeightCm = 76.2m,
+                            Price = 269,
+                            Ratio = "2:3",
+                            Size = "75x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50.8m
+                        },
+                        new
+                        {
+                            Id = 31,
+                            Finish = "toile-nue",
+                            HeightCm = 50.8m,
+                            Price = 269,
+                            Ratio = "3:2",
+                            Size = "75x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 76.2m
+                        },
+                        new
+                        {
+                            Id = 32,
+                            Finish = "toile-nue",
+                            HeightCm = 83.8m,
+                            Price = 289,
+                            Ratio = "2:3",
+                            Size = "85x55",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 55.9m
+                        },
+                        new
+                        {
+                            Id = 33,
+                            Finish = "toile-nue",
+                            HeightCm = 55.9m,
+                            Price = 289,
+                            Ratio = "3:2",
+                            Size = "85x55",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 83.8m
+                        },
+                        new
+                        {
+                            Id = 34,
+                            Finish = "toile-nue",
+                            HeightCm = 91.4m,
+                            Price = 309,
+                            Ratio = "2:3",
+                            Size = "90x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 61m
+                        },
+                        new
+                        {
+                            Id = 35,
+                            Finish = "toile-nue",
+                            HeightCm = 61m,
+                            Price = 309,
+                            Ratio = "3:2",
+                            Size = "90x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 91.4m
+                        },
+                        new
+                        {
+                            Id = 36,
+                            Finish = "toile-nue",
+                            HeightCm = 106.7m,
+                            Price = 339,
+                            Ratio = "2:3",
+                            Size = "105x70",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 71.1m
+                        },
+                        new
+                        {
+                            Id = 37,
+                            Finish = "toile-nue",
+                            HeightCm = 71.1m,
+                            Price = 339,
+                            Ratio = "3:2",
+                            Size = "105x70",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 106.7m
+                        },
+                        new
+                        {
+                            Id = 38,
+                            Finish = "toile-nue",
+                            HeightCm = 121.9m,
+                            Price = 349,
+                            Ratio = "2:3",
+                            Size = "120x80",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 81.3m
+                        },
+                        new
+                        {
+                            Id = 39,
+                            Finish = "toile-nue",
+                            HeightCm = 81.3m,
+                            Price = 349,
+                            Ratio = "3:2",
+                            Size = "120x80",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 121.9m
+                        },
+                        new
+                        {
+                            Id = 40,
+                            Finish = "toile-nue",
+                            HeightCm = 152.4m,
+                            Price = 389,
+                            Ratio = "2:3",
+                            Size = "150x100",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 41,
+                            Finish = "toile-nue",
+                            HeightCm = 101.6m,
+                            Price = 389,
+                            Ratio = "3:2",
+                            Size = "150x100",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 152.4m
+                        },
+                        new
+                        {
+                            Id = 42,
+                            Finish = "toile-cadre",
+                            HeightCm = 30.5m,
+                            Price = 139,
+                            Ratio = "2:3",
+                            Size = "30x20",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 20.3m
+                        },
+                        new
+                        {
+                            Id = 43,
+                            Finish = "toile-cadre",
+                            HeightCm = 20.3m,
+                            Price = 139,
+                            Ratio = "3:2",
+                            Size = "30x20",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30.5m
+                        },
+                        new
+                        {
+                            Id = 44,
+                            Finish = "toile-cadre",
+                            HeightCm = 45.7m,
+                            Price = 209,
+                            Ratio = "2:3",
+                            Size = "45x30",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30.5m
+                        },
+                        new
+                        {
+                            Id = 45,
+                            Finish = "toile-cadre",
+                            HeightCm = 30.5m,
+                            Price = 209,
+                            Ratio = "3:2",
+                            Size = "45x30",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 45.7m
+                        },
+                        new
+                        {
+                            Id = 46,
+                            Finish = "toile-cadre",
+                            HeightCm = 61m,
+                            Price = 279,
+                            Ratio = "2:3",
+                            Size = "60x40",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 40.6m
+                        },
+                        new
+                        {
+                            Id = 47,
+                            Finish = "toile-cadre",
+                            HeightCm = 40.6m,
+                            Price = 279,
+                            Ratio = "3:2",
+                            Size = "60x40",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 61m
+                        },
+                        new
+                        {
+                            Id = 48,
+                            Finish = "toile-cadre",
+                            HeightCm = 76.2m,
+                            Price = 359,
+                            Ratio = "2:3",
+                            Size = "75x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50.8m
+                        },
+                        new
+                        {
+                            Id = 49,
+                            Finish = "toile-cadre",
+                            HeightCm = 50.8m,
+                            Price = 359,
+                            Ratio = "3:2",
+                            Size = "75x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 76.2m
+                        },
+                        new
+                        {
+                            Id = 50,
+                            Finish = "toile-cadre",
+                            HeightCm = 83.8m,
+                            Price = 379,
+                            Ratio = "2:3",
+                            Size = "85x55",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 55.9m
+                        },
+                        new
+                        {
+                            Id = 51,
+                            Finish = "toile-cadre",
+                            HeightCm = 55.9m,
+                            Price = 379,
+                            Ratio = "3:2",
+                            Size = "85x55",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 83.8m
+                        },
+                        new
+                        {
+                            Id = 52,
+                            Finish = "toile-cadre",
+                            HeightCm = 91.4m,
+                            Price = 389,
+                            Ratio = "2:3",
+                            Size = "90x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 61m
+                        },
+                        new
+                        {
+                            Id = 53,
+                            Finish = "toile-cadre",
+                            HeightCm = 61m,
+                            Price = 389,
+                            Ratio = "3:2",
+                            Size = "90x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 91.4m
+                        },
+                        new
+                        {
+                            Id = 54,
+                            Finish = "toile-cadre",
+                            HeightCm = 106.7m,
+                            Price = 439,
+                            Ratio = "2:3",
+                            Size = "105x70",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 71.1m
+                        },
+                        new
+                        {
+                            Id = 55,
+                            Finish = "toile-cadre",
+                            HeightCm = 71.1m,
+                            Price = 439,
+                            Ratio = "3:2",
+                            Size = "105x70",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 106.7m
+                        },
+                        new
+                        {
+                            Id = 56,
+                            Finish = "toile-cadre",
+                            HeightCm = 121.9m,
+                            Price = 459,
+                            Ratio = "2:3",
+                            Size = "120x80",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 81.3m
+                        },
+                        new
+                        {
+                            Id = 57,
+                            Finish = "toile-cadre",
+                            HeightCm = 81.3m,
+                            Price = 459,
+                            Ratio = "3:2",
+                            Size = "120x80",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 121.9m
+                        },
+                        new
+                        {
+                            Id = 58,
+                            Finish = "toile-cadre",
+                            HeightCm = 152.4m,
+                            Price = 539,
+                            Ratio = "2:3",
+                            Size = "150x100",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 59,
+                            Finish = "toile-cadre",
+                            HeightCm = 101.6m,
+                            Price = 539,
+                            Ratio = "3:2",
+                            Size = "150x100",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 152.4m
+                        },
+                        new
+                        {
+                            Id = 60,
+                            Finish = "papier-encadre",
+                            HeightCm = 40m,
+                            Price = 169,
+                            Ratio = "3:4",
+                            Size = "40x30",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30m
+                        },
+                        new
+                        {
+                            Id = 61,
+                            Finish = "papier-encadre",
+                            HeightCm = 30m,
+                            Price = 169,
+                            Ratio = "4:3",
+                            Size = "40x30",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 40m
+                        },
+                        new
+                        {
+                            Id = 62,
+                            Finish = "papier-encadre",
+                            HeightCm = 40.6m,
+                            Price = 179,
+                            Ratio = "3:4",
+                            Size = "40.6x30.5",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30.5m
+                        },
+                        new
+                        {
+                            Id = 63,
+                            Finish = "papier-encadre",
+                            HeightCm = 30.5m,
+                            Price = 179,
+                            Ratio = "4:3",
+                            Size = "40.6x30.5",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 40.6m
+                        },
+                        new
+                        {
+                            Id = 64,
+                            Finish = "papier-encadre",
+                            HeightCm = 61m,
+                            Price = 279,
+                            Ratio = "3:4",
+                            Size = "61x45.7",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 45.7m
+                        },
+                        new
+                        {
+                            Id = 65,
+                            Finish = "papier-encadre",
+                            HeightCm = 45.7m,
+                            Price = 279,
+                            Ratio = "4:3",
+                            Size = "61x45.7",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 61m
+                        },
+                        new
+                        {
+                            Id = 66,
+                            Finish = "toile-nue",
+                            HeightCm = 40.6m,
+                            Price = 139,
+                            Ratio = "3:4",
+                            Size = "40x30",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30.5m
+                        },
+                        new
+                        {
+                            Id = 67,
+                            Finish = "toile-nue",
+                            HeightCm = 30.5m,
+                            Price = 139,
+                            Ratio = "4:3",
+                            Size = "40x30",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 40.6m
+                        },
+                        new
+                        {
+                            Id = 68,
+                            Finish = "toile-nue",
+                            HeightCm = 50.8m,
+                            Price = 179,
+                            Ratio = "3:4",
+                            Size = "50x40",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 38.1m
+                        },
+                        new
+                        {
+                            Id = 69,
+                            Finish = "toile-nue",
+                            HeightCm = 38.1m,
+                            Price = 179,
+                            Ratio = "4:3",
+                            Size = "50x40",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50.8m
+                        },
+                        new
+                        {
+                            Id = 70,
+                            Finish = "toile-nue",
+                            HeightCm = 71.1m,
+                            Price = 269,
+                            Ratio = "3:4",
+                            Size = "70x55",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 53.3m
+                        },
+                        new
+                        {
+                            Id = 71,
+                            Finish = "toile-nue",
+                            HeightCm = 53.3m,
+                            Price = 269,
+                            Ratio = "4:3",
+                            Size = "70x55",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 71.1m
+                        },
+                        new
+                        {
+                            Id = 72,
+                            Finish = "toile-nue",
+                            HeightCm = 81.3m,
+                            Price = 309,
+                            Ratio = "3:4",
+                            Size = "80x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 61m
+                        },
+                        new
+                        {
+                            Id = 73,
+                            Finish = "toile-nue",
+                            HeightCm = 61m,
+                            Price = 309,
+                            Ratio = "4:3",
+                            Size = "80x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 81.3m
+                        },
+                        new
+                        {
+                            Id = 74,
+                            Finish = "toile-nue",
+                            HeightCm = 91.4m,
+                            Price = 319,
+                            Ratio = "3:4",
+                            Size = "90x70",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 68.6m
+                        },
+                        new
+                        {
+                            Id = 75,
+                            Finish = "toile-nue",
+                            HeightCm = 68.6m,
+                            Price = 319,
+                            Ratio = "4:3",
+                            Size = "90x70",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 91.4m
+                        },
+                        new
+                        {
+                            Id = 76,
+                            Finish = "toile-nue",
+                            HeightCm = 101.6m,
+                            Price = 329,
+                            Ratio = "3:4",
+                            Size = "100x75",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 76.2m
+                        },
+                        new
+                        {
+                            Id = 77,
+                            Finish = "toile-nue",
+                            HeightCm = 76.2m,
+                            Price = 329,
+                            Ratio = "4:3",
+                            Size = "100x75",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 78,
+                            Finish = "toile-nue",
+                            HeightCm = 142.2m,
+                            Price = 389,
+                            Ratio = "3:4",
+                            Size = "140x105",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 106.7m
+                        },
+                        new
+                        {
+                            Id = 79,
+                            Finish = "toile-nue",
+                            HeightCm = 106.7m,
+                            Price = 389,
+                            Ratio = "4:3",
+                            Size = "140x105",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 142.2m
+                        },
+                        new
+                        {
+                            Id = 80,
+                            Finish = "toile-nue",
+                            HeightCm = 162.6m,
+                            Price = 429,
+                            Ratio = "3:4",
+                            Size = "165x120",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 121.9m
+                        },
+                        new
+                        {
+                            Id = 81,
+                            Finish = "toile-nue",
+                            HeightCm = 121.9m,
+                            Price = 429,
+                            Ratio = "4:3",
+                            Size = "165x120",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 162.6m
+                        },
+                        new
+                        {
+                            Id = 82,
+                            Finish = "toile-cadre",
+                            HeightCm = 40.6m,
+                            Price = 199,
+                            Ratio = "3:4",
+                            Size = "40x30",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 30.5m
+                        },
+                        new
+                        {
+                            Id = 83,
+                            Finish = "toile-cadre",
+                            HeightCm = 30.5m,
+                            Price = 199,
+                            Ratio = "4:3",
+                            Size = "40x30",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 40.6m
+                        },
+                        new
+                        {
+                            Id = 84,
+                            Finish = "toile-cadre",
+                            HeightCm = 50.8m,
+                            Price = 259,
+                            Ratio = "3:4",
+                            Size = "50x40",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 38.1m
+                        },
+                        new
+                        {
+                            Id = 85,
+                            Finish = "toile-cadre",
+                            HeightCm = 38.1m,
+                            Price = 259,
+                            Ratio = "4:3",
+                            Size = "50x40",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50.8m
+                        },
+                        new
+                        {
+                            Id = 86,
+                            Finish = "toile-cadre",
+                            HeightCm = 71.1m,
+                            Price = 359,
+                            Ratio = "3:4",
+                            Size = "70x55",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 53.3m
+                        },
+                        new
+                        {
+                            Id = 87,
+                            Finish = "toile-cadre",
+                            HeightCm = 53.3m,
+                            Price = 359,
+                            Ratio = "4:3",
+                            Size = "70x55",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 71.1m
+                        },
+                        new
+                        {
+                            Id = 88,
+                            Finish = "toile-cadre",
+                            HeightCm = 81.3m,
+                            Price = 399,
+                            Ratio = "3:4",
+                            Size = "80x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 61m
+                        },
+                        new
+                        {
+                            Id = 89,
+                            Finish = "toile-cadre",
+                            HeightCm = 61m,
+                            Price = 399,
+                            Ratio = "4:3",
+                            Size = "80x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 81.3m
+                        },
+                        new
+                        {
+                            Id = 90,
+                            Finish = "toile-cadre",
+                            HeightCm = 91.4m,
+                            Price = 419,
+                            Ratio = "3:4",
+                            Size = "90x70",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 68.6m
+                        },
+                        new
+                        {
+                            Id = 91,
+                            Finish = "toile-cadre",
+                            HeightCm = 68.6m,
+                            Price = 419,
+                            Ratio = "4:3",
+                            Size = "90x70",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 91.4m
+                        },
+                        new
+                        {
+                            Id = 92,
+                            Finish = "toile-cadre",
+                            HeightCm = 101.6m,
+                            Price = 439,
+                            Ratio = "3:4",
+                            Size = "100x75",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 76.2m
+                        },
+                        new
+                        {
+                            Id = 93,
+                            Finish = "toile-cadre",
+                            HeightCm = 76.2m,
+                            Price = 439,
+                            Ratio = "4:3",
+                            Size = "100x75",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 94,
+                            Finish = "toile-cadre",
+                            HeightCm = 142.2m,
+                            Price = 529,
+                            Ratio = "3:4",
+                            Size = "140x105",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 106.7m
+                        },
+                        new
+                        {
+                            Id = 95,
+                            Finish = "toile-cadre",
+                            HeightCm = 106.7m,
+                            Price = 529,
+                            Ratio = "4:3",
+                            Size = "140x105",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 142.2m
+                        },
+                        new
+                        {
+                            Id = 96,
+                            Finish = "toile-cadre",
+                            HeightCm = 162.6m,
+                            Price = 629,
+                            Ratio = "3:4",
+                            Size = "165x120",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 121.9m
+                        },
+                        new
+                        {
+                            Id = 97,
+                            Finish = "toile-cadre",
+                            HeightCm = 121.9m,
+                            Price = 629,
+                            Ratio = "4:3",
+                            Size = "165x120",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 162.6m
+                        },
+                        new
+                        {
+                            Id = 98,
+                            Finish = "papier-encadre",
+                            HeightCm = 50m,
+                            Price = 229,
+                            Ratio = "4:5",
+                            Size = "50x40",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 40m
+                        },
+                        new
+                        {
+                            Id = 99,
+                            Finish = "papier-encadre",
+                            HeightCm = 40m,
+                            Price = 229,
+                            Ratio = "5:4",
+                            Size = "50x40",
+                            Support = "papier",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50m
+                        },
+                        new
+                        {
+                            Id = 100,
+                            Finish = "toile-nue",
+                            HeightCm = 25.4m,
+                            Price = 79,
+                            Ratio = "4:5",
+                            Size = "25x20",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 20.3m
+                        },
+                        new
+                        {
+                            Id = 101,
+                            Finish = "toile-nue",
+                            HeightCm = 20.3m,
+                            Price = 79,
+                            Ratio = "5:4",
+                            Size = "25x20",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 25.4m
+                        },
+                        new
+                        {
+                            Id = 102,
+                            Finish = "toile-nue",
+                            HeightCm = 63.5m,
+                            Price = 239,
+                            Ratio = "4:5",
+                            Size = "65x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50.8m
+                        },
+                        new
+                        {
+                            Id = 103,
+                            Finish = "toile-nue",
+                            HeightCm = 50.8m,
+                            Price = 239,
+                            Ratio = "5:4",
+                            Size = "65x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 63.5m
+                        },
+                        new
+                        {
+                            Id = 104,
+                            Finish = "toile-nue",
+                            HeightCm = 76.2m,
+                            Price = 299,
+                            Ratio = "4:5",
+                            Size = "75x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 61m
+                        },
+                        new
+                        {
+                            Id = 105,
+                            Finish = "toile-nue",
+                            HeightCm = 61m,
+                            Price = 299,
+                            Ratio = "5:4",
+                            Size = "75x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 76.2m
+                        },
+                        new
+                        {
+                            Id = 106,
+                            Finish = "toile-nue",
+                            HeightCm = 101.6m,
+                            Price = 319,
+                            Ratio = "4:5",
+                            Size = "100x80",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 81.3m
+                        },
+                        new
+                        {
+                            Id = 107,
+                            Finish = "toile-nue",
+                            HeightCm = 81.3m,
+                            Price = 319,
+                            Ratio = "5:4",
+                            Size = "100x80",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 108,
+                            Finish = "toile-nue",
+                            HeightCm = 127m,
+                            Price = 369,
+                            Ratio = "4:5",
+                            Size = "125x100",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 109,
+                            Finish = "toile-nue",
+                            HeightCm = 101.6m,
+                            Price = 369,
+                            Ratio = "5:4",
+                            Size = "125x100",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 127m
+                        },
+                        new
+                        {
+                            Id = 110,
+                            Finish = "toile-nue",
+                            HeightCm = 152.4m,
+                            Price = 409,
+                            Ratio = "4:5",
+                            Size = "150x120",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 121.9m
+                        },
+                        new
+                        {
+                            Id = 111,
+                            Finish = "toile-nue",
+                            HeightCm = 121.9m,
+                            Price = 409,
+                            Ratio = "5:4",
+                            Size = "150x120",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 152.4m
+                        },
+                        new
+                        {
+                            Id = 112,
+                            Finish = "toile-cadre",
+                            HeightCm = 25.4m,
+                            Price = 139,
+                            Ratio = "4:5",
+                            Size = "25x20",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 20.3m
+                        },
+                        new
+                        {
+                            Id = 113,
+                            Finish = "toile-cadre",
+                            HeightCm = 20.3m,
+                            Price = 139,
+                            Ratio = "5:4",
+                            Size = "25x20",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 25.4m
+                        },
+                        new
+                        {
+                            Id = 114,
+                            Finish = "toile-cadre",
+                            HeightCm = 63.5m,
+                            Price = 329,
+                            Ratio = "4:5",
+                            Size = "65x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50.8m
+                        },
+                        new
+                        {
+                            Id = 115,
+                            Finish = "toile-cadre",
+                            HeightCm = 50.8m,
+                            Price = 329,
+                            Ratio = "5:4",
+                            Size = "65x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 63.5m
+                        },
+                        new
+                        {
+                            Id = 116,
+                            Finish = "toile-cadre",
+                            HeightCm = 76.2m,
+                            Price = 379,
+                            Ratio = "4:5",
+                            Size = "75x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 61m
+                        },
+                        new
+                        {
+                            Id = 117,
+                            Finish = "toile-cadre",
+                            HeightCm = 61m,
+                            Price = 379,
+                            Ratio = "5:4",
+                            Size = "75x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 76.2m
+                        },
+                        new
+                        {
+                            Id = 118,
+                            Finish = "toile-cadre",
+                            HeightCm = 101.6m,
+                            Price = 439,
+                            Ratio = "4:5",
+                            Size = "100x80",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 81.3m
+                        },
+                        new
+                        {
+                            Id = 119,
+                            Finish = "toile-cadre",
+                            HeightCm = 81.3m,
+                            Price = 439,
+                            Ratio = "5:4",
+                            Size = "100x80",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 120,
+                            Finish = "toile-cadre",
+                            HeightCm = 127m,
+                            Price = 499,
+                            Ratio = "4:5",
+                            Size = "125x100",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 121,
+                            Finish = "toile-cadre",
+                            HeightCm = 101.6m,
+                            Price = 499,
+                            Ratio = "5:4",
+                            Size = "125x100",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 127m
+                        },
+                        new
+                        {
+                            Id = 122,
+                            Finish = "toile-cadre",
+                            HeightCm = 152.4m,
+                            Price = 579,
+                            Ratio = "4:5",
+                            Size = "150x120",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 121.9m
+                        },
+                        new
+                        {
+                            Id = 123,
+                            Finish = "toile-cadre",
+                            HeightCm = 121.9m,
+                            Price = 579,
+                            Ratio = "5:4",
+                            Size = "150x120",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 152.4m
+                        },
+                        new
+                        {
+                            Id = 124,
+                            Finish = "toile-nue",
+                            HeightCm = 25.4m,
+                            Price = 139,
+                            Ratio = "2:1",
+                            Size = "50x25",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50.8m
+                        },
+                        new
+                        {
+                            Id = 125,
+                            Finish = "toile-nue",
+                            HeightCm = 50.8m,
+                            Price = 309,
+                            Ratio = "2:1",
+                            Size = "100x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 126,
+                            Finish = "toile-nue",
+                            HeightCm = 61m,
+                            Price = 329,
+                            Ratio = "2:1",
+                            Size = "120x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 121.9m
+                        },
+                        new
+                        {
+                            Id = 127,
+                            Finish = "toile-nue",
+                            HeightCm = 63.5m,
+                            Price = 339,
+                            Ratio = "2:1",
+                            Size = "125x65",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 127m
+                        },
+                        new
+                        {
+                            Id = 128,
+                            Finish = "toile-nue",
+                            HeightCm = 76.2m,
+                            Price = 369,
+                            Ratio = "2:1",
+                            Size = "150x75",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 152.4m
+                        },
+                        new
+                        {
+                            Id = 129,
+                            Finish = "toile-cadre",
+                            HeightCm = 25.4m,
+                            Price = 199,
+                            Ratio = "2:1",
+                            Size = "50x25",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 50.8m
+                        },
+                        new
+                        {
+                            Id = 130,
+                            Finish = "toile-cadre",
+                            HeightCm = 50.8m,
+                            Price = 399,
+                            Ratio = "2:1",
+                            Size = "100x50",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 101.6m
+                        },
+                        new
+                        {
+                            Id = 131,
+                            Finish = "toile-cadre",
+                            HeightCm = 61m,
+                            Price = 429,
+                            Ratio = "2:1",
+                            Size = "120x60",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 121.9m
+                        },
+                        new
+                        {
+                            Id = 132,
+                            Finish = "toile-cadre",
+                            HeightCm = 63.5m,
+                            Price = 469,
+                            Ratio = "2:1",
+                            Size = "125x65",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 127m
+                        },
+                        new
+                        {
+                            Id = 133,
+                            Finish = "toile-cadre",
+                            HeightCm = 76.2m,
+                            Price = 479,
+                            Ratio = "2:1",
+                            Size = "150x75",
+                            Support = "toile",
+                            UpdatedAt = new DateTime(2026, 12, 24, 4, 51, 0, 0, DateTimeKind.Utc),
+                            UpdatedBy = "echelle-premium",
+                            WidthCm = 152.4m
+                        });
+                });
+
             modelBuilder.Entity("Mimiarte.Dal.Entities.Artwork", b =>
                 {
                     b.HasOne("Mimiarte.Dal.Entities.Collection", "Collection")

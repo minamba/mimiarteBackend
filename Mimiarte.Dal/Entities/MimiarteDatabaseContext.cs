@@ -388,6 +388,7 @@ namespace Mimiarte.Dal.Entities
             OnPromotionsCreating(modelBuilder);     // Promotions (MimiarteDatabaseContext.Promotions.cs)
             OnAmbienceCreating(modelBuilder);       // Sons d'ambiance (MimiarteDatabaseContext.Ambience.cs)
             OnShippingCreating(modelBuilder);       // Livraison par pays (MimiarteDatabaseContext.Shipping.cs)
+            OnPriceLadderCreating(modelBuilder);    // Grille de prix par format (MimiarteDatabaseContext.PriceLadder.cs)
         }
 
         // Commandes : tables orders, order_items, order_events, order_webhook_events.
