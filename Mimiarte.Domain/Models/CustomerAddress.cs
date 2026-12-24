@@ -87,6 +87,12 @@ namespace Mimiarte.Domain.Models
             ["CA"] = "Canada", ["AU"] = "Australie", ["BG"] = "Bulgarie", ["CY"] = "Chypre", ["CZ"] = "Tchéquie",
             ["EE"] = "Estonie", ["HR"] = "Croatie", ["HU"] = "Hongrie", ["LT"] = "Lituanie", ["LV"] = "Lettonie",
             ["RO"] = "Roumanie", ["SI"] = "Slovénie", ["SK"] = "Slovaquie",
+            // Lot « livraison monde » (24/12/2026) : Malte (UE, B013) et les 21 pays des grilles Printumo.
+            ["MT"] = "Malte", ["AD"] = "Andorre", ["AE"] = "Émirats arabes unis", ["BH"] = "Bahreïn", ["GI"] = "Gibraltar",
+            ["HK"] = "Hong Kong", ["IL"] = "Israël", ["IM"] = "Île de Man", ["IS"] = "Islande", ["KR"] = "Corée du Sud",
+            ["KW"] = "Koweït", ["LI"] = "Liechtenstein", ["ME"] = "Monténégro", ["MY"] = "Malaisie", ["NZ"] = "Nouvelle-Zélande",
+            ["OM"] = "Oman", ["QA"] = "Qatar", ["SA"] = "Arabie saoudite", ["SG"] = "Singapour", ["SM"] = "Saint-Marin",
+            ["TH"] = "Thaïlande", ["TR"] = "Turquie",
         };
 
         /// <summary>
@@ -128,6 +134,26 @@ namespace Mimiarte.Domain.Models
             ["GB"] = (new(@"^[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}$"), "ex. SW1A 1AA"),
             ["US"] = (new(@"^\d{5}(-\d{4})?$"), "ZIP à 5 chiffres, ex. 10001"),
             ["CA"] = (new(@"^[A-Z]\d[A-Z] ?\d[A-Z]\d$"), "ex. H2X 1Y4"),
+            // Lot « livraison monde » (24/12/2026). AE, HK, QA : pas de code postal dans ces pays, règle générale.
+            ["MT"] = (new(@"^[A-Z]{3} ?\d{4}$"), "3 lettres et 4 chiffres, ex. VLT 1117"),
+            ["AD"] = (new(@"^(AD)?\d{3}$"), "ex. AD500"),
+            ["GI"] = (new(@"^GX11 ?1AA$"), "GX11 1AA"),
+            ["IM"] = (new(@"^IM\d{1,2} ?\d[A-Z]{2}$"), "ex. IM1 1AA"),
+            ["IS"] = (new(@"^\d{3}$"), "3 chiffres, ex. 101"),
+            ["LI"] = (new(@"^94(8[5-9]|9[0-8])$"), "4 chiffres, ex. 9490"),
+            ["ME"] = (new(@"^\d{5}$"), "5 chiffres, ex. 81000"),
+            ["SM"] = (new(@"^4789\d$"), "47890 à 47899"),
+            ["NZ"] = (new(@"^\d{4}$"), "4 chiffres, ex. 6011"),
+            ["TR"] = (new(@"^\d{5}$"), "5 chiffres, ex. 34000"),
+            ["IL"] = (new(@"^\d{7}$"), "7 chiffres, ex. 6100000"),
+            ["KR"] = (new(@"^\d{5}$"), "5 chiffres, ex. 03187"),
+            ["MY"] = (new(@"^\d{5}$"), "5 chiffres, ex. 50450"),
+            ["SG"] = (new(@"^\d{6}$"), "6 chiffres, ex. 018956"),
+            ["TH"] = (new(@"^\d{5}$"), "5 chiffres, ex. 10200"),
+            ["SA"] = (new(@"^\d{5}(-?\d{4})?$"), "5 chiffres, ex. 11564"),
+            ["KW"] = (new(@"^\d{5}$"), "5 chiffres, ex. 13001"),
+            ["OM"] = (new(@"^\d{3}$"), "3 chiffres, ex. 112"),
+            ["BH"] = (new(@"^\d{3,4}$"), "3 ou 4 chiffres, ex. 317"),
         };
 
         /// <summary>Message d'erreur si le code postal (déjà en majuscules) ne suit pas le format du pays, sinon null.</summary>

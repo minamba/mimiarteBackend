@@ -35,7 +35,7 @@ namespace Mimiarte.Api.Services.Orders
         /// Pays acceptés pour une adresse et lus dans les grilles Printumo : zones + pays hors UE livrés par Printumo. Un pays
         /// hors UE sans tarif chargé est refusé par le calcul des frais (panier et commande), jamais facturé au forfait.
         /// </summary>
-        public IReadOnlyList<string> Countries() => ZoneCountries().Concat(Mimiarte.Domain.Orders.ShippingRules.NonEuPrintumoCountries).Distinct().ToList();
+        public IReadOnlyList<string> Countries() => Mimiarte.Domain.Orders.ShippingRules.AcceptedCountries(Zones());   // + toute l'UE (B013) et les 21 pays du 24/12
 
         /// <summary>Relecture des statuts chez le fabricant (rattrape les notifications perdues).</summary>
         public int SyncIntervalMinutes { get; set; } = 60;   // Printumo conseille une relecture par heure (fabrication en quelques jours)

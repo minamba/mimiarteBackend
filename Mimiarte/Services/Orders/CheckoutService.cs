@@ -98,13 +98,15 @@ namespace Mimiarte.Api.Services.Orders
                 string.IsNullOrWhiteSpace(l.Mat) ? null : l.Mat.Trim(), l.Quantity)).ToList();
 
         /// <summary>Frais de livraison calculés côté serveur (seule source pour le panier, la commande et Stripe).</summary>
-        public record ShippingCalc(bool Available, long FeeCents, bool Duties, string? Error, object? ZoneView);
+        public record ShippingCalc(bool Available, long FeeCents, bool Duties, string? Error, object? ZoneView, string? ErrorCode = null);
 
         /// <summary>Pays proposés au client : ceux qui ont un tarif actif dans l'admin, sinon les zones (UE et Monaco).</summary>
         public async Task<IReadOnlyList<string>> DeliverableCountriesAsync()
         {
-            var rates = (await RatesAsync()).Where(r => r.Enabled).Select(r => r.Country).Distinct().ToList();
-            return rates.Count > 0 ? rates.OrderBy(c => c == "FR" ? 0 : 1).ThenBy(c => c, StringComparer.Ordinal).ToList() : _options.Value.ZoneCountries();
+            // B013 : liste du domaine (ShippingRateQuote.DeliverableCountries) : un pays de l'UE sans ligne ou « à valider »
+            // est proposé aux tarifs de la France ; un pays fermé (lignes désactivées sans motif en attente) ne l'est jamais.
+            var rates = ShippingRateQuote.DeliverableCountries(await RatesAsync());
+            return rates.Count > 0 ? rates : _options.Value.ZoneCountries();
         }
 
         private async Task<IReadOnlyList<ShippingRate>> RatesAsync()
@@ -122,13 +124,16 @@ namespace Mimiarte.Api.Services.Orders
             {
                 var q = ShippingRateQuote.Quote(rates, cc, items.Select(i => new ShippingLine(i.Support, i.Size, i.Frame, i.Quantity)).ToList());
                 object? view = q.Available ? new { code = cc, label = AddressRules.CountryName(cc), countries = new[] { cc }, free = q.FeeCents == 0, minDays = q.MinDays, maxDays = q.MaxDays, dutiesNotice = q.DutiesNotice } : null;
-                return new ShippingCalc(q.Available, q.FeeCents, q.DutiesNotice, q.Error, view);
+                return new ShippingCalc(q.Available, q.FeeCents, q.DutiesNotice, q.Error, view, q.ErrorCode);
             }
             if (cc == "MC" && items.Any(i => string.Equals(i.Support, "toile", StringComparison.OrdinalIgnoreCase)))
-                return new ShippingCalc(false, 0, false, ShippingRateQuote.MonacoCanvasRefusal, null);
+                return new ShippingCalc(false, 0, false, ShippingRateQuote.MonacoCanvasRefusal, null, ShippingErrorCodes.MonacoCanvas);
+            // B013 : Malte (UE) en papier seulement, comme dans le calcul par tarifs (Printumo n'y livre pas la toile).
+            if (cc != "MC" && ShippingRules.PaperOnlyEuAndMonaco.Contains(cc) && items.Any(i => string.Equals(i.Support, "toile", StringComparison.OrdinalIgnoreCase)))
+                return new ShippingCalc(false, 0, false, $"Nous ne livrons pas les toiles vers ce pays ({cc}) : choisissez un tirage sur papier ou une autre adresse de livraison.", null, ShippingErrorCodes.FormatNotDeliverable);
             var ship = ShippingRules.Quote(_options.Value.Zones(), cc, items.Sum(i => i.Quantity));
             return ship == null
-                ? new ShippingCalc(false, 0, false, $"Nous ne livrons pas encore en {AddressRules.CountryName(cc)} ({cc}).", null)
+                ? new ShippingCalc(false, 0, false, $"Nous ne livrons pas encore en {AddressRules.CountryName(cc)} ({cc}).", null, ShippingErrorCodes.CountryNotServed)
                 : new ShippingCalc(true, ship.FeeCents, ship.Zone.DutiesNotice, null, ZoneView(ship.Zone));
         }
 
@@ -227,7 +232,8 @@ namespace Mimiarte.Api.Services.Orders
                 freeShipping = calc.Available && calc.FeeCents == 0,
                 shippingCountry = country,
                 shippingAvailable = calc.Available,
-                shippingError = calc.Error,
+                shippingError = calc.Error,   // texte français (journal) ; le site affiche le message traduit de shippingErrorCode
+                shippingErrorCode = calc.ErrorCode,
                 shippingZone = calc.ZoneView,
                 dutiesNotice = calc.Available && calc.Duties ? ShippingRules.DutiesText : null,
                 shippingZones = ShippingZonesView(),
