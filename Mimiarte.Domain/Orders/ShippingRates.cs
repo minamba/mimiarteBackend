@@ -271,6 +271,10 @@ namespace Mimiarte.Domain.Orders
         public static (int Min, int Max) DefaultDelay(string country) => country switch
         {
             "CH" or "NO" or "GB" => (4, 8),
+            // Lot « livraison monde » (24/12/2026) : Europe hors UE comme CH/NO/GB ; les autres pays (Moyen-Orient, Asie,
+            // Nouvelle-Zélande, Turquie) prennent 5 à 12 comme l'Australie. Délais PROPOSÉS (Printumo n'en publie pas par
+            // pays dans ses grilles) : modifiables dans l'admin avant d'appliquer.
+            "AD" or "GI" or "IM" or "IS" or "LI" or "ME" or "SM" => (4, 8),
             "US" or "CA" => (4, 10),
             "AU" => (5, 12),
             _ when EuAndMonaco.Contains(country) => (3, 8),
@@ -286,11 +290,7 @@ namespace Mimiarte.Domain.Orders
             return null;
         }
 
-        public static readonly IReadOnlySet<string> EuAndMonaco = new HashSet<string>
-        {
-            "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT",
-            "NL", "PL", "PT", "RO", "SE", "SI", "SK", "MC",
-        };
+        public static readonly IReadOnlySet<string> EuAndMonaco = new HashSet<string>(ShippingRules.EuAndMonacoCountries);
 
         public static List<ShippingPlanLine> Plan(IReadOnlyList<ShippingRate> current, IReadOnlyList<ShippingCost> imported, bool automatic,
             ShippingDefaults? defaults = null)
@@ -448,11 +448,56 @@ namespace Mimiarte.Domain.Orders
     /// <summary>Lignes d'une commande pour le calcul des frais par palier.</summary>
     public record ShippingLine(string Support, string Size, string? Frame, int Quantity);
 
-    public record ShippingRateQuoteResult(bool Available, long FeeCents, int MinDays, int MaxDays, bool DutiesNotice, string? Error);
+    public record ShippingRateQuoteResult(bool Available, long FeeCents, int MinDays, int MaxDays, bool DutiesNotice, string? Error)
+    {
+        /// <summary>
+        /// Motif stable du refus (B010, 24/12/2026) : le site affiche le message dans la langue du client à partir de ce
+        /// code ; <see cref="Error"/> reste le texte français (journal, admin). Null si la livraison est possible.
+        /// </summary>
+        public string? ErrorCode { get; init; }
+    }
+
+    /// <summary>Motifs de refus du devis de livraison (<see cref="ShippingRateQuoteResult.ErrorCode"/>), lus par le front.</summary>
+    public static class ShippingErrorCodes
+    {
+        public const string CountryNotServed = "pays-non-livre";
+        public const string FormatNotDeliverable = "format-non-livrable";
+        public const string MonacoCanvas = "toile-monaco";
+    }
 
     /// <summary>Frais d'une commande à partir des tarifs par pays et palier (pur).</summary>
     public static class ShippingRateQuote
     {
+        /// <summary>Pays de l'UE dont les tarifs servent à un autre pays de l'UE sans ligne (B013).</summary>
+        public const string ReferenceEuCountry = "FR";
+
+        /// <summary>
+        /// Repli B013 : un pays de l'UE (hors France et Monaco) prend les tarifs de la France SEULEMENT s'il n'a aucune ligne,
+        /// ou si toutes ses lignes sont désactivées « à valider » (motif en attente : Malte créée par la mise à jour du lundi).
+        /// Une ligne active, ou désactivée sans motif en attente (retirée par Printumo puis appliquée, fermée par Min's),
+        /// bloque le repli : un pays fermé n'est jamais rouvert (correction Omar du 24/12/2026, cas du Portugal).
+        /// </summary>
+        public static bool UsesReferenceRates(IEnumerable<ShippingRate> rates, string country)
+        {
+            var cc = (country ?? string.Empty).Trim().ToUpperInvariant();
+            if (cc == "MC" || cc == ReferenceEuCountry || !ShippingImportPlanner.EuAndMonaco.Contains(cc)) return false;
+            return rates.Where(r => r.Country == cc).All(r => !r.Enabled && r.PendingReason != null
+                && !r.PendingReason.StartsWith("retiré", StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// Pays proposés à la commande : ceux qui ont une ligne active, plus les pays de l'UE qui reçoivent les tarifs de la
+        /// France (<see cref="UsesReferenceRates"/>) quand la France a une ligne active. France en tête, puis ordre alphabétique.
+        /// Liste vide si aucune ligne active (l'appelant prend alors les zones de la configuration).
+        /// </summary>
+        public static List<string> DeliverableCountries(IReadOnlyList<ShippingRate> rates)
+        {
+            var active = rates.Where(r => r.Enabled).Select(r => r.Country).Distinct().ToList();
+            if (active.Contains(ReferenceEuCountry))
+                active = active.Union(ShippingRules.EuAndMonacoCountries.Where(c => UsesReferenceRates(rates, c))).ToList();
+            return active.OrderBy(c => c == ReferenceEuCountry ? 0 : 1).ThenBy(c => c, StringComparer.Ordinal).ToList();
+        }
+
         public const string MonacoCanvasRefusal = "Nous ne livrons pas les toiles à Monaco : choisissez un tirage sur papier ou une autre adresse de livraison.";
 
         /// <summary>
@@ -465,9 +510,23 @@ namespace Mimiarte.Domain.Orders
         {
             var cc = (country ?? string.Empty).Trim().ToUpperInvariant();
             if (cc == "MC" && lines.Any(l => string.Equals(l.Support, "toile", StringComparison.OrdinalIgnoreCase)))
-                return new(false, 0, 0, 0, false, MonacoCanvasRefusal);
+                return new(false, 0, 0, 0, false, MonacoCanvasRefusal) { ErrorCode = ShippingErrorCodes.MonacoCanvas };
             var byTier = rates.Where(r => r.Country == cc && r.Enabled).ToDictionary(r => r.Tier);
-            if (byTier.Count == 0) return new(false, 0, 0, 0, false, $"Nous ne livrons pas encore ce pays ({cc}).");
+            // B013 (24/12/2026) : Printumo ne livre pas la toile à Malte (absente de son groupe « European Union ») ;
+            // le papier oui (« Malta », mêmes coûts que Chypre). Refus clair avant tout calcul, y compris pour une taille de
+            // toile absente de toutes les grilles (sinon « offerte dans l'UE » par la règle de l'A6).
+            if (cc != "MC" && ShippingRules.PaperOnlyEuAndMonaco.Contains(cc) && lines.Any(l => string.Equals(l.Support, "toile", StringComparison.OrdinalIgnoreCase)))
+                return new(false, 0, 0, 0, false, $"Nous ne livrons pas les toiles vers ce pays ({cc}) : choisissez un tirage sur papier ou une autre adresse de livraison.")
+                    { ErrorCode = ShippingErrorCodes.FormatNotDeliverable };
+            // Un pays de l'UE sans aucune ligne (Malte : non lue avant ce lot), ou dont toutes les lignes sont « à valider »,
+            // reçoit les tarifs de la France, PAPIER seulement s'il n'a pas la toile (voir UsesReferenceRates). Aucune
+            // ligne n'est écrite. Un pays fermé (lignes désactivées sans motif en attente) reste fermé.
+            if (UsesReferenceRates(rates, cc))
+                byTier = rates.Where(r => r.Country == ReferenceEuCountry && r.Enabled
+                        && !(ShippingRules.PaperOnlyEuAndMonaco.Contains(cc) && ShippingTiers.IsCanvas(r.Tier)))
+                    .ToDictionary(r => r.Tier);
+            if (byTier.Count == 0)
+                return new(false, 0, 0, 0, false, $"Nous ne livrons pas encore ce pays ({cc}).") { ErrorCode = ShippingErrorCodes.CountryNotServed };
             var units = new List<ShippingRate>();
             foreach (var l in lines)
             {
@@ -480,7 +539,8 @@ namespace Mimiarte.Domain.Orders
                     continue;
                 }
                 if (tier == null || !byTier.TryGetValue(tier, out var rate))
-                    return new(false, 0, 0, 0, false, $"Ce format ({ShippingTiers.Label(tier ?? l.Size)}) n'est pas livrable vers ce pays ({cc}).");
+                    return new(false, 0, 0, 0, false, $"Ce format ({ShippingTiers.Label(tier ?? l.Size)}) n'est pas livrable vers ce pays ({cc}).")
+                        { ErrorCode = ShippingErrorCodes.FormatNotDeliverable };
                 for (var i = 0; i < Math.Max(1, l.Quantity); i++) units.Add(rate);
             }
             if (units.Count == 0)

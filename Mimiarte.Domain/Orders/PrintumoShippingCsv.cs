@@ -25,9 +25,15 @@ namespace Mimiarte.Domain.Orders
     {
         public const string ExpectedHeader = "Aspect ratio,Size,Destination,Area,First item (EUR),Each additional item (EUR),Note";
 
+        /// <summary>
+        /// Pays du groupe « European Union » de Printumo : 26 pays, SANS Malte. Relevé le 24/12/2026 sur la page publique
+        /// https://printumo.com/shipping (JSON data-shipping-rates-shipping-data-value, toile : group_name « European Union »,
+        /// countries = 26 codes, MT absent ; papier : « Malta » est une destination à part). Avant ce lot, le groupe était
+        /// développé en 27 pays : Malte aurait reçu un tarif de toile que Printumo ne propose pas (B013).
+        /// </summary>
         public static readonly IReadOnlyList<string> EuropeanUnion = new[]
         {
-            "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT",
+            "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV",
             "NL", "PL", "PT", "RO", "SE", "SI", "SK",
         };
 

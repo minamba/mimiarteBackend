@@ -120,7 +120,7 @@ namespace Mimiarte.Api.Tests.Orders
             Assert.True(quote.GetProperty("freeShipping").GetBoolean());
             Assert.Equal("FR", quote.GetProperty("shippingCountry").GetString());
             Assert.Equal(JsonValueKind.Null, quote.GetProperty("dutiesNotice").ValueKind);
-            Assert.Equal(27, quote.GetProperty("shippingCountries").GetArrayLength());   // table vide : UE (sans MT) + Monaco
+            Assert.Equal(28, quote.GetProperty("shippingCountries").GetArrayLength());   // table vide : UE (Malte comprise, B013) + Monaco
         }
 
         [Fact]

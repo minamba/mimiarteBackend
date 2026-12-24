@@ -18,8 +18,8 @@ namespace Mimiarte.Domain.Tests.Orders
             new("papier", true, Fixture("paper-true")),
         };
 
-        /// <summary>Pays du site : zones UE + Monaco et pays hors UE livrés par Printumo (OrderOptions.Countries()).</summary>
-        private static readonly string[] Site = ShippingRules.Countries(ShippingRules.DefaultZones).Concat(ShippingRules.NonEuPrintumoCountries).ToArray();
+        /// <summary>Pays du site : zones, UE + Monaco et pays hors UE des grilles Printumo (OrderOptions.Countries(), lot du 24/12/2026).</summary>
+        private static readonly string[] Site = ShippingRules.AcceptedCountries(ShippingRules.DefaultZones).ToArray();
 
         /// <summary>Tailles vendues (Fulfillment:Printumo:Supports de appsettings.example.json, 23/12/2026).</summary>
         public static readonly string[] SoldPaper =
@@ -96,14 +96,18 @@ namespace Mimiarte.Domain.Tests.Orders
                     Assert.True(c.ContainsKey((cc, $"papier-cadre-{size}")), $"{cc} papier encadré {size}");
                 }
             }
-            // 33 pays : 26 de l'UE (sans Malte) + Monaco (papier seul) + 6 hors UE
-            Assert.Equal(33, p.Costs.Select(x => x.Country).Distinct().Count());
+            // 55 pays (lot « livraison monde », 24/12/2026) : 27 de l'UE (Malte comprise, B013) + Monaco (papier seul)
+            // + 6 hors UE d'avant + 21 hors UE ouverts par ce lot. Toile : UE sans Malte (groupe « European Union » de Printumo,
+            // 26 pays) + 6 + 14 (AE BH HK IL KR KW MY NZ OM QA SA SG TH TR).
+            // Papier roulé : UE + MC + 6 + 9 (AD AE GI IM IS LI ME NZ SM) ; papier encadré : UE + MC + 6 + 7 (sans IM ni NZ).
+            Assert.Equal(55, p.Costs.Select(x => x.Country).Distinct().Count());
             // toile 60 × 45, papier A6 et papier 40 × 40 : vendus mais absents des 4 grilles Printumo du 23/12 → aucun tarif
-            Assert.Equal((SoldCanvas.Length - 1) * 2 * 32 + (SoldPaper.Length - 2) * 2 * 33, p.Costs.Count);
+            // NZ et IM : 12 tarifs de moins (2 toiles × 2 et 7 papiers pour NZ, 1 papier pour IM) absents de LEUR grille (voir LivraisonMondeTests) → pas de tarif, non livrables.
+            Assert.Equal((SoldCanvas.Length - 1) * 2 * (26 + 6 + 14) + (SoldPaper.Length - 2) * ((28 + 6 + 9) + (28 + 6 + 7)) - 12, p.Costs.Count);
             Assert.DoesNotContain(p.Costs, x => x.Tier.EndsWith("-60x45") || x.Tier.EndsWith("-14.8x10.5") || x.Tier.EndsWith("-40x40"));
             foreach (var s in AbsentFromGrids) Assert.Contains(p.Notes, n => n.Contains(s) && n.Contains("aucun tarif"));
-            Assert.Contains("HK", p.IgnoredDestinations);    // Printumo livre, pas le site
-            Assert.DoesNotContain(p.Costs, x => x.Country == "MT");
+            Assert.Empty(p.IgnoredDestinations);    // les 21 « Destinations Printumo ignorées » de l'admin sont lues
+            Assert.Contains(p.Costs, x => x.Country == "MT");
         }
 
         // Les trois exemples d'Omar : un coût PAR TAILLE, plus « la taille la plus chère du palier ».

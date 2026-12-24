@@ -54,17 +54,46 @@ namespace Mimiarte.Domain.Orders
             new()
             {
                 Code = "UE", Label = "Union européenne et Monaco",
-                Countries = new() { "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MC", "NL", "PL", "PT", "RO", "SE", "SI", "SK" },
+                Countries = new() { "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MC", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK" },
                 FirstItemCents = 0, AdditionalItemCents = 0, MinDays = 3, MaxDays = 8,
             },
         };
 
         /// <summary>
-        /// Pays hors UE que Printumo livre pour les deux supports (page publique https://printumo.com/shipping, relevée le
-        /// 23/12/2026) : ils ne s'ouvrent qu'avec des tarifs chargés dans l'admin. Sert à filtrer les grilles CSV et à accepter
-        /// une adresse (c'est le calcul des frais qui refuse un pays sans tarif).
+        /// Pays hors UE présents dans les grilles CSV publiques de port Printumo (relevées le 23/12/2026) : ils ne s'ouvrent
+        /// qu'avec des tarifs chargés et appliqués dans l'admin (« Charger » puis « Appliquer », clic de Min's). Sert à filtrer
+        /// les grilles CSV et à accepter une adresse (c'est le calcul des frais qui refuse un pays sans tarif ou un format
+        /// absent de sa grille). Lot « livraison monde » (24/12/2026) : + 21 pays. D'après les 4 grilles :
+        /// toile ET papier : AE, NZ (NZ : papier roulé seulement) ; toile seule : BH HK IL KR KW MY OM QA SA SG TH TR ;
+        /// papier seul : AD GI IS LI ME SM (encadré ou non), IM (papier roulé seulement).
         /// </summary>
-        public static readonly IReadOnlyList<string> NonEuPrintumoCountries = new[] { "CH", "NO", "GB", "US", "CA", "AU" };
+        public static readonly IReadOnlyList<string> NonEuPrintumoCountries = new[]
+        {
+            "CH", "NO", "GB", "US", "CA", "AU",
+            "AD", "AE", "BH", "GI", "HK", "IL", "IM", "IS", "KR", "KW", "LI", "ME", "MY", "NZ", "OM", "QA", "SA", "SG", "SM", "TH", "TR",
+        };
+
+        /// <summary>
+        /// Pays de l'UE et Monaco où Printumo ne livre PAS la toile (papier seulement) : Monaco (refus propre, voir
+        /// ShippingRateQuote.MonacoCanvasRefusal) et Malte (absente du groupe « European Union » des grilles de toile,
+        /// relevé du 24/12/2026).
+        /// </summary>
+        public static readonly IReadOnlyList<string> PaperOnlyEuAndMonaco = new[] { "MC", "MT" };
+
+        /// <summary>Les 27 pays de l'Union européenne et Monaco : livraison offerte (décision de Min's), toujours acceptés.</summary>
+        public static readonly IReadOnlyList<string> EuAndMonacoCountries = new[]
+        {
+            "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT",
+            "NL", "PL", "PT", "RO", "SE", "SI", "SK", "MC",
+        };
+
+        /// <summary>
+        /// Pays acceptés pour une adresse et lus dans les grilles Printumo : pays des zones, TOUS les pays de l'UE et Monaco
+        /// (B013 : une configuration de zones qui oublie un pays de l'UE, Malte le 24/12/2026, ne le ferme plus), puis les pays
+        /// hors UE de Printumo. Accepter n'est pas ouvrir : hors UE, le calcul des frais refuse tout pays sans tarif appliqué.
+        /// </summary>
+        public static IReadOnlyList<string> AcceptedCountries(IReadOnlyList<ShippingZone> zones)
+            => Countries(zones).Concat(EuAndMonacoCountries).Concat(NonEuPrintumoCountries).Distinct().ToList();
 
         /// <summary>
         /// Zones retenues : celles de la configuration (nettoyées), sinon la grille par défaut. Les pays hors UE et hors Monaco

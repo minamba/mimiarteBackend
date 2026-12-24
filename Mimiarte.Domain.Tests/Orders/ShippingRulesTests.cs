@@ -57,11 +57,21 @@ namespace Mimiarte.Domain.Tests.Orders
         [InlineData("AE")]
         [InlineData("NZ")]
         [InlineData("JP")]
-        [InlineData("MT")]   // UE, mais Printumo n'y livre pas
         [InlineData("")]
         [InlineData(null)]
         public void Hors_UE_jamais_ouvert_par_une_zone(string? country)
             => Assert.Null(ShippingRules.Quote(Defaults, country, 1));
+
+        // B013 (24/12/2026) : Malte est dans l'UE ; Printumo y livre le papier (« Malta », mêmes coûts que Chypre), pas la
+        // toile (absente de son groupe « European Union »). La zone l'accepte ; la toile est refusée par CheckoutService
+        // (table vide) et par ShippingRateQuote (tarifs) : voir LivraisonMondeTests.
+        [Fact]
+        public void Malte_offerte_comme_l_UE()
+        {
+            var q = ShippingRules.Quote(Defaults, "MT", 1)!;
+            Assert.Equal("UE", q.Zone.Code);
+            Assert.Equal(0, q.FeeCents);
+        }
 
         [Fact]
         public void Zone_configuree_hors_UE_ignoree_premiere_zone_gagnante()
@@ -86,10 +96,10 @@ namespace Mimiarte.Domain.Tests.Orders
         [Fact]
         public void Tous_les_pays_livres_sont_connus_des_adresses()
         {
-            foreach (var c in ShippingRules.Countries(Defaults).Concat(ShippingRules.NonEuPrintumoCountries))
+            foreach (var c in ShippingRules.AcceptedCountries(Defaults))
                 Assert.True(AddressRules.KnownCountries.ContainsKey(c), c);
-            Assert.Equal(27, ShippingRules.Countries(Defaults).Count);   // FR + 25 pays de l'UE (sans MT) + MC
-            Assert.Equal(33, ShippingRules.Countries(Defaults).Concat(ShippingRules.NonEuPrintumoCountries).Distinct().Count());
+            Assert.Equal(28, ShippingRules.Countries(Defaults).Count);   // FR + 26 pays de l'UE (Malte comprise, B013) + MC
+            Assert.Equal(55, ShippingRules.AcceptedCountries(Defaults).Count);   // + 6 hors UE + 21 pays du lot « livraison monde »
         }
 
         [Theory]
@@ -112,6 +122,21 @@ namespace Mimiarte.Domain.Tests.Orders
         [InlineData("NL", "1012 AB", true)]
         [InlineData("MC", "98000", true)]
         [InlineData("MC", "75001", false)]
+        // Lot « livraison monde » (24/12/2026)
+        [InlineData("MT", "VLT 1117", true)]
+        [InlineData("MT", "1117", false)]
+        [InlineData("AD", "AD500", true)]
+        [InlineData("GI", "GX11 1AA", true)]
+        [InlineData("IM", "IM1 1AA", true)]
+        [InlineData("IS", "101", true)]
+        [InlineData("LI", "9490", true)]
+        [InlineData("LI", "8001", false)]
+        [InlineData("SM", "47890", true)]
+        [InlineData("SG", "018956", true)]
+        [InlineData("IL", "6100000", true)]
+        [InlineData("NZ", "6011", true)]
+        [InlineData("TR", "3400", false)]
+        [InlineData("AE", "00000", true)]   // pas de code postal aux Émirats : règle générale, aucun format imposé
         public void Code_postal_au_format_du_pays(string country, string postal, bool ok)
             => Assert.Equal(ok, AddressRules.CheckPostalCode(country, postal) == null);
 
