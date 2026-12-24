@@ -86,7 +86,7 @@ namespace Mimiarte.Api.Services.Seo
             {
                 ("/", latest, none), ("/collections", latest, none), ("/expositions", null, none), ("/new", news ?? latest, none),
                 ("/coups-de-coeur", null, none),
-                ("/avis", null, none), ("/contact", null, none),
+                ("/avis", null, none), ("/contact", null, none), ("/livraison", null, none),
                 ("/legal/mentions-legales", null, none), ("/legal/cgv", null, none), ("/legal/confidentialite", null, none), ("/legal/cookies", null, none),
             };
             // Best-sellers seulement avec de vraies ventes (sinon la page renvoie vers les coups de cœur).

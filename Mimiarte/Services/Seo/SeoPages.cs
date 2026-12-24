@@ -144,6 +144,9 @@ namespace Mimiarte.Api.Services.Seo
                     Heading(T("Avis clients"), T("Les avis vérifiés des clients de Mimiarte, déposés après la livraison de leur œuvre."))),
                 ["contact"] => Simple(200, true, T("Contact"), T("Une question sur une œuvre ou une commande ? Écrivez à l’équipe Mimiarte : réponse sous 48 heures ouvrées."),
                     Heading(T("Contact"), T("Une question sur une œuvre ou une commande ? Écrivez à l’équipe Mimiarte : réponse sous 48 heures ouvrées."))),
+                // B011 (24/12/2026) : la page publique /livraison (frais et délais par pays) était servie en 404 « noindex ».
+                ["livraison"] => Simple(200, true, T("Livraison internationale"), DeliveryDescription(lang),
+                    Heading(T("Livraison internationale"), DeliveryDescription(lang))),
                 ["legal", var page] when LegalTitle(lang, page) is { } title =>
                     Simple(200, true, title, T("{title} du site Mimiarte, galerie d’art en ligne.", ("title", title)), Heading(title, null)),
                 _ => Simple(404, false, T("Page introuvable"), DefaultDescription(lang)),
@@ -384,6 +387,10 @@ namespace Mimiarte.Api.Services.Seo
 
         public static string DefaultDescription(string lang)
             => Texts.T(lang, "Mimiarte, galerie d’art en ligne : tirages d’art et tableaux encadrés, imprimés et encadrés à la commande en atelier européen. Livraison suivie offerte.");
+
+        /// <summary>Description de la page /livraison (B011) : clé de Shared/Locales, mêmes mentions de douane que le site.</summary>
+        public static string DeliveryDescription(string lang)
+            => Texts.T(lang, "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.");
 
         private static string? LegalTitle(string lang, string slug) => slug switch
         {
