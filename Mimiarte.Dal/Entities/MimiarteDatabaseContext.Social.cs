@@ -100,6 +100,8 @@ namespace Mimiarte.Dal.Entities
                 e.Property(x => x.ThumbnailType).HasMaxLength(50).HasColumnName("thumbnail_type");
                 e.Property(x => x.TakenAtUtc).HasColumnName("taken_at_utc");
             });
+
+            OnSocialPlanningMirrorCreating(modelBuilder);
         }
     }
 }

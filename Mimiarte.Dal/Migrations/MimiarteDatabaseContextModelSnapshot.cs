@@ -3320,6 +3320,41 @@ namespace Mimiarte.Dal.Migrations
                     b.ToTable("social_media_snapshots", (string)null);
                 });
 
+            modelBuilder.Entity("Mimiarte.Dal.Entities.SocialPlanningMirrorRow", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("key");
+
+                    b.Property<DateTime?>("GeneratedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("generated_at_utc");
+
+                    b.Property<int>("ItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("item_count");
+
+                    b.Property<string>("ItemsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("items_json");
+
+                    b.Property<DateTime>("ReceivedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at_utc");
+
+                    b.Property<string>("SourceSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("source_sha256");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("social_planning_mirror", (string)null);
+                });
+
             modelBuilder.Entity("Mimiarte.Dal.Entities.SocialPostEventRow", b =>
                 {
                     b.Property<long>("Id")

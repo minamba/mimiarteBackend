@@ -31,4 +31,9 @@
     <None Include="..\Mimiarte.Domain.Tests\Orders\Fixtures\*.csv" LinkBase="Orders\Fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Image réelle du planning automatique (24/12/2026), envoyée par synchro-planning.py. -->
+    <None Update="Social\Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

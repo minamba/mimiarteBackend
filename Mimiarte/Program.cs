@@ -197,6 +197,8 @@ builder.Services.AddSingleton<Mimiarte.Api.Services.Site.WaitingRoom>();
 builder.Services.AddScoped<Mimiarte.Domain.Repositories.IExhibitionRepository, Mimiarte.Dal.Repositories.ExhibitionRepository>();
 builder.Services.AddScoped<Mimiarte.Api.Services.Exhibitions.ExhibitionService>();
 builder.Services.AddScoped<Mimiarte.Domain.Repositories.ISocialPostStore, Mimiarte.Dal.Repositories.SocialPostRepository>();   // Admin · Réseaux (planning)
+builder.Services.AddScoped<Mimiarte.Domain.Repositories.IPlanningMirrorStore, Mimiarte.Dal.Repositories.PlanningMirrorRepository>();   // Admin · Réseaux (image du planning automatique)
+builder.Services.AddScoped<Mimiarte.Api.Services.Social.PlanningMirrorService>(sp => new(sp.GetRequiredService<Mimiarte.Domain.Repositories.IPlanningMirrorStore>()));
 builder.Services.AddScoped<Mimiarte.Domain.Promotions.IPromotionStore, Mimiarte.Dal.Repositories.PromotionRepository>();   // Admin · Promotions
 builder.Services.AddScoped<Mimiarte.Api.Services.Promotions.IPromotionPricingLoader, Mimiarte.Api.Services.Promotions.PromotionPricingLoader>();
 builder.Services.AddScoped<Mimiarte.Domain.Promotions.IPromoCodeStore, Mimiarte.Dal.Repositories.PromoCodeRepository>();   // Admin · Codes promo

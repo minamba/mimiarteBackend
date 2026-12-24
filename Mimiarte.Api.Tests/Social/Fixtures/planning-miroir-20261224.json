@@ -1,0 +1,425 @@
+{
+ "sourceSha256": "0e648139341938411d6685f00837d002c5e16165bcc42dae8f556a036a934e9a",
+ "items": [
+  {
+   "id": "0b64c7af7950",
+   "scheduledAtParis": "2026-12-23T18:30",
+   "kind": "Reel",
+   "title": "Le Figuier",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Publie",
+     "mediaId": "18354095059273529",
+     "link": "https://www.instagram.com/reel/DhTPx1DywXC/",
+     "story": {
+      "state": "Publie"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "NonPrevu",
+     "detail": "pas sur la Page pour cette publication",
+     "story": {
+      "state": "NonPrevu"
+     }
+    }
+   ],
+   "reference": "HBL-004"
+  },
+  {
+   "id": "f10be6838024",
+   "scheduledAtParis": "2026-12-24T11:00",
+   "kind": "Carousel",
+   "title": "Les Bougies",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Publie",
+     "mediaId": "17911079955346385",
+     "link": "https://www.instagram.com/p/DhVGlGlG5WB/",
+     "story": {
+      "state": "Publie"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Publie",
+     "mediaId": "1519782831218497_122104424691589717",
+     "link": "https://www.facebook.com/122104424847589717/posts/122104424691589717",
+     "story": {
+      "state": "Publie"
+     }
+    }
+   ],
+   "reference": "ABL-004"
+  },
+  {
+   "id": "d88c7823594d",
+   "scheduledAtParis": "2026-12-25T11:00",
+   "kind": "Reel",
+   "title": "Le Citronnier",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "SER-006"
+  },
+  {
+   "id": "187970f807fb",
+   "scheduledAtParis": "2026-12-26T17:30",
+   "kind": "Carousel",
+   "title": "Alluvions I",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "ALV-001"
+  },
+  {
+   "id": "3131dcdb26be",
+   "scheduledAtParis": "2026-12-27T11:00",
+   "kind": "Carousel",
+   "title": "Deux silences",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ]
+  },
+  {
+   "id": "ebd5ef105357",
+   "scheduledAtParis": "2026-12-29T12:15",
+   "kind": "Reel",
+   "title": "Le Pin sous la neige",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "JPN-001"
+  },
+  {
+   "id": "1dcbc36a27e6",
+   "scheduledAtParis": "2026-12-30T18:30",
+   "kind": "Reel",
+   "title": "Embouchure",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "ALV-004"
+  },
+  {
+   "id": "88ece8a25cb4",
+   "scheduledAtParis": "2026-12-31T17:30",
+   "kind": "Post",
+   "title": "La Maison de la vallée",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "JPN-004"
+  },
+  {
+   "id": "bd64972cf77f",
+   "scheduledAtParis": "2027-01-02T17:30",
+   "kind": "Reel",
+   "title": "Les Toits sous l'averse",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "JPN-011"
+  },
+  {
+   "id": "8c1f955b1bec",
+   "scheduledAtParis": "2027-01-03T17:30",
+   "kind": "Carousel",
+   "title": "Étiage",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "ALV-005"
+  },
+  {
+   "id": "3e2e292835fc",
+   "scheduledAtParis": "2027-01-04T18:30",
+   "kind": "Reel",
+   "title": "Front froid",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "BPR-002"
+  },
+  {
+   "id": "f95300176cdb",
+   "scheduledAtParis": "2027-01-05T12:15",
+   "kind": "Post",
+   "title": "Le Carrefour",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "JPN-008"
+  },
+  {
+   "id": "4722610dd82a",
+   "scheduledAtParis": "2027-01-06T18:30",
+   "kind": "Reel",
+   "title": "Crue",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "ALV-003"
+  },
+  {
+   "id": "6b8c8877450d",
+   "scheduledAtParis": "2027-01-07T12:15",
+   "kind": "Reel",
+   "title": "Le Dernier Kaki",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "JPN-003"
+  },
+  {
+   "id": "47aaf36c4042",
+   "scheduledAtParis": "2027-01-11T12:15",
+   "kind": "Carousel",
+   "title": "Bras mort",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "ALV-006"
+  },
+  {
+   "id": "2d025364fe6e",
+   "scheduledAtParis": "2027-01-12T12:15",
+   "kind": "Post",
+   "title": "L'Aube lavée",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "JPN-012"
+  },
+  {
+   "id": "e9f988bd3d57",
+   "scheduledAtParis": "2027-01-15T12:15",
+   "kind": "Post",
+   "title": "Le Dernier Kaki",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "JPN-003"
+  },
+  {
+   "id": "7466f993bc07",
+   "scheduledAtParis": "2027-01-17T17:30",
+   "kind": "Carousel",
+   "title": "Ridules",
+   "channels": [
+    {
+     "network": "instagram",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    },
+    {
+     "network": "facebook",
+     "state": "Programme",
+     "story": {
+      "state": "Programme"
+     }
+    }
+   ],
+   "reference": "ALV-007"
+  }
+ ]
+}
