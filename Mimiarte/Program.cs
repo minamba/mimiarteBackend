@@ -17,6 +17,7 @@ using Mimiarte.Dal.Repositories;
 using Mimiarte.Domain.Repositories;
 using Mimiarte.Domain.Services;
 using Mimiarte.Domain.Services.impl;
+using Mimiarte.Services.Marketing;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -82,6 +83,9 @@ builder.Services.AddAuthorization();
 // Droits fins de l'admin ([RequirePermission]) et bannissements, lus dans les tables du serveur d'identité.
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<Mimiarte.Api.Security.IAdminAccessReader, Mimiarte.Api.Security.AdminAccessReader>();
+
+// API Conversions de Meta (section « MetaCapi ») : coupée par défaut, rien ne part sans réglage, jeton et consentement.
+builder.Services.AddMetaCapi(builder.Configuration);
 
 // Database (PostgreSQL)
 // La chaîne vient de appsettings / user-secrets ; si DB_PASSWORD est défini (VPS),

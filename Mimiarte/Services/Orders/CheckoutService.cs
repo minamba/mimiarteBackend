@@ -7,6 +7,7 @@ using Mimiarte.Domain.Models;
 using Mimiarte.Domain.Orders;
 using Mimiarte.Domain.Repositories;
 using Mimiarte.Domain.Site;
+using Mimiarte.Services.Marketing;
 
 namespace Mimiarte.Api.Services.Orders
 {
@@ -40,6 +41,7 @@ namespace Mimiarte.Api.Services.Orders
         private readonly Mimiarte.Api.Services.Translations.TranslationService? _translations;
         private readonly IShippingRateRepository? _shippingRates;
         private readonly PromoCodeService? _promoCodes;
+        private readonly IMetaCapiTracker? _metaCapi;
 
         public CheckoutService(IOrderPricer pricer, IOrderRepository orders, ICustomerRepository customers, ISiteModeRepository siteModes,
             IPaymentGateway payments, IPaymentGate gate, OrderWorkflow workflow, SiteUrls urls, IOptionsSnapshot<OrderOptions> options,
@@ -62,6 +64,20 @@ namespace Mimiarte.Api.Services.Orders
             _options = options;
             _env = env;
             _logger = logger;
+        }
+
+        /// <summary>
+        /// Constructeur choisi par l'injection de dépendances (le plus long) : le même, avec l'API Conversions de Meta.
+        /// </summary>
+        public CheckoutService(IMetaCapiTracker metaCapi, IOrderPricer pricer, IOrderRepository orders, ICustomerRepository customers, ISiteModeRepository siteModes,
+            IPaymentGateway payments, IPaymentGate gate, OrderWorkflow workflow, SiteUrls urls, IOptionsSnapshot<OrderOptions> options,
+            IWebHostEnvironment env, ILogger<CheckoutService> logger,
+            Mimiarte.Api.Services.Translations.TranslationService? translations = null,
+            IShippingRateRepository? shippingRates = null,
+            PromoCodeService? promoCodes = null)
+            : this(pricer, orders, customers, siteModes, payments, gate, workflow, urls, options, env, logger, translations, shippingRates, promoCodes)
+        {
+            _metaCapi = metaCapi;
         }
 
         /// <summary>Titres des œuvres dans la langue de la commande (page de paiement) ; en cas de souci, le français.</summary>
@@ -439,6 +455,9 @@ namespace Mimiarte.Api.Services.Orders
                 // La réservation du code expire avec la session Stripe.
                 if (order.PromoCodeId != null && session.ExpiresAtUtc is { } expires && _promoCodes != null)
                     await _promoCodes.SetExpiryAsync(order, expires);
+                // Meta : contexte du visiteur (consentement, navigateur) gardé jusqu'à la confirmation du paiement. Jamais bloquant.
+                try { _metaCapi?.CheckoutStarted(MetaPurchaseFactory.KeyOf(order)); }
+                catch (Exception ex) { _logger.LogWarning("API Conversions : contexte de {Number} non gardé ({Type}).", order.Number, ex.GetType().Name); }
                 return OperationResult<CheckoutResult>.Ok(new CheckoutResult(order.Number, order.TrackingToken, session.Url, ModeStripe));
             }
             catch (PaymentException ex)

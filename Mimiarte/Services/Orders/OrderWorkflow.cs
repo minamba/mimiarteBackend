@@ -6,6 +6,7 @@ using Mimiarte.Domain.Fulfillment;
 using Mimiarte.Domain.Orders;
 using Mimiarte.Domain.Repositories;
 using Mimiarte.Domain.Services;
+using Mimiarte.Services.Marketing;
 
 namespace Mimiarte.Api.Services.Orders
 {
@@ -39,6 +40,7 @@ namespace Mimiarte.Api.Services.Orders
         private readonly ISignedPrintFileStore? _signedFiles;
         private readonly IPrintFileStorage? _printFiles;
         private readonly Mimiarte.Domain.Promotions.IPromoCodeStore? _promoCodes;
+        private readonly IMetaCapiTracker? _metaCapi;
 
         /// <summary>Code renvoyé quand l'envoi attend un fichier signé (manquant ou altéré).</summary>
         public const string SignedFileCode = "FICHIER_SIGNE";
@@ -75,6 +77,27 @@ namespace Mimiarte.Api.Services.Orders
             _urls = urls;
             _options = options;
             _logger = logger;
+        }
+
+        /// <summary>
+        /// Constructeur choisi par l'injection de dépendances (le plus long) : le même, avec l'API Conversions de Meta.
+        /// </summary>
+        public OrderWorkflow(IMetaCapiTracker metaCapi, IOrderRepository orders, IFulfillmentProviderResolver providers, IPrintFileLinkService links,
+            IArtworkService artworks, IEmailService email, IPaymentGateway payments, IPaymentGate gate, SiteUrls urls,
+            IOptionsSnapshot<OrderOptions> options, ILogger<OrderWorkflow> logger,
+            Mimiarte.Api.Services.Emails.IEmailRecipientFilter? recipients = null,
+            Mimiarte.Domain.Services.ICustomerService? customers = null,
+            Mimiarte.Api.Services.Emails.IOrderEmailTemplates? orderTemplates = null,
+            Mimiarte.Api.Services.Tracking.ICarrierTrackingService? tracking = null,
+            IOptionsMonitor<Mimiarte.Api.Services.Tracking.TrackingOptions>? trackingOptions = null,
+            Mimiarte.Api.Services.Translations.TranslationService? translations = null,
+            ISignedPrintFileStore? signedFiles = null,
+            IPrintFileStorage? printFiles = null,
+            Mimiarte.Domain.Promotions.IPromoCodeStore? promoCodes = null)
+            : this(orders, providers, links, artworks, email, payments, gate, urls, options, logger, recipients, customers, orderTemplates,
+                tracking, trackingOptions, translations, signedFiles, printFiles, promoCodes)
+        {
+            _metaCapi = metaCapi;
         }
 
         // ================================================================== paiement
@@ -134,6 +157,13 @@ namespace Mimiarte.Api.Services.Orders
             var promoFlag = await MarkPromoCodeUsedAsync(fresh, paymentIntentId ?? fresh.StripePaymentIntentId, author);
             await _orders.UpdateAsync(fresh);
             _logger.LogInformation("Commande {Number} payée ({Total} centimes).", fresh.Number, fresh.TotalCents);
+            // Meta : Purchase, seulement si la confirmation vient de Stripe (webhook ou relecture de la session), jamais pour un
+            // paiement de test ni un statut changé dans l'admin. Dépôt en mémoire, envoi en arrière-plan : jamais bloquant.
+            if (author == OrderAuthors.Stripe)
+            {
+                try { _metaCapi?.PaymentConfirmed(MetaPurchaseFactory.From(fresh)); }
+                catch (Exception ex) { _logger.LogWarning("API Conversions : Purchase de {Number} non déposé ({Type}).", fresh.Number, ex.GetType().Name); }
+            }
 
             var titles = await TranslatedTitlesAsync(fresh);
             await SendAsync(fresh, OrderEmails.Confirmation(fresh, _urls, titles), fresh.Email, "confirmation", template: Mimiarte.Domain.Emails.OrderEmailCodes.Confirmation);
