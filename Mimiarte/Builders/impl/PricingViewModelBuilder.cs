@@ -201,7 +201,7 @@ namespace Mimiarte.Api.Builders.impl
                 var ladder = context.Ladder ?? PriceLadderSnapshot.Unreadable;
                 var offer = OfferContext.ApplyLadder(
                     PricingEngine.BuildOffer(price, ratio, MimiarteCatalog.Supports, costs, settings, Supports, pixels, ladder.Entries),
-                    ladder, PriceLadderRatios.Of((int)Math.Round(ratio * 100000), 100000), forOrder: false);
+                    ladder, PriceLadderRatios.Of((int)Math.Round(ratio * 100000), 100000), forOrder: false, settings: settings);
                 var sold = offer.Reference?.Price ?? price.Value;
                 // Une ligne par support et par format, avec le premier cadre (le prix ne dépend pas de la couleur).
                 var rows = offer.Supports.SelectMany(s => s.Sizes.Select(z =>

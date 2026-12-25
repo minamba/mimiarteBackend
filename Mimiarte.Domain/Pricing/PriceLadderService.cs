@@ -76,6 +76,21 @@ namespace Mimiarte.Domain.Pricing
         {
             if (!ladder.Readable) throw new PriceLadderUnavailableException();
         }
+
+        /// <summary>
+        /// Supplément de passe-partout ajouté au prix de la grille, tiré des COÛTS (avec − sans, port compris), comme toute
+        /// option du moteur : écart × coefficient × (1 + TVA), arrondi à la dizaine la plus proche pour que le prix reste en 9.
+        /// Jamais tiré d'un écart de PRIX : le plancher de marge relève les combinaisons, pas la version de base, et cet écart
+        /// n'est pas un supplément (défaut du 25/12/2026 : papier 50x50 noir + passe-partout 289 € au lieu de 259 €).
+        /// Passe-partout sans coût en plus (cas du 25/12) = 0 € : même prix que sans passe-partout (Min's, 25/12 05:10).
+        /// </summary>
+        public static decimal MatSurcharge(int matCostCents, int bareCostCents, decimal coefficient, decimal vatRate)
+        {
+            var extraCents = matCostCents - bareCostCents;
+            if (extraCents <= 0) return 0m;
+            var option = extraCents / 100m * coefficient * (1 + vatRate);
+            return Math.Round(option / 10m, MidpointRounding.AwayFromZero) * 10m;
+        }
     }
 
     public class PriceLadderService

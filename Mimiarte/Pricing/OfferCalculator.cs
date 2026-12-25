@@ -35,14 +35,15 @@ namespace Mimiarte.Api.Pricing
             var offer = PricingEngine.BuildOffer(artwork.Price, ratio, MimiarteCatalog.Supports, Costs, Settings, ProviderSupports,
                 PrintPixels(artwork), Ladder?.Entries);
             var ladderRatio = known ? PriceLadderRatios.Of(artwork.ImageWidth!.Value, artwork.ImageHeight!.Value) : null;
-            return ApplyLadder(offer, Ladder ?? PriceLadderSnapshot.Unreadable, ladderRatio, forOrder);
+            return ApplyLadder(offer, Ladder ?? PriceLadderSnapshot.Unreadable, ladderRatio, forOrder, Settings);
         }
 
         /// <summary>
         /// Remplace par le prix de la grille chaque combinaison qu'elle couvre (fonction pure) ; les autres gardent le calcul
         /// du moteur. La version de base suit la même règle, et le « À partir de » est le minimum des prix obtenus.
+        /// Passe-partout : supplément tiré des coûts (<see cref="PriceLadderPricing.MatSurcharge"/>, réglages <paramref name="settings"/>).
         /// </summary>
-        public static ArtworkOffer ApplyLadder(ArtworkOffer offer, PriceLadderSnapshot ladder, string? ratio, bool forOrder)
+        public static ArtworkOffer ApplyLadder(ArtworkOffer offer, PriceLadderSnapshot ladder, string? ratio, bool forOrder, PricingSettings settings)
         {
             if (forOrder) PriceLadderPricing.RequireForOrder(ladder);
             if (offer.Prices.Count == 0) return offer;
@@ -50,7 +51,8 @@ namespace Mimiarte.Api.Pricing
             {
                 var bare = p.Mat == null ? null
                     : offer.Prices.FirstOrDefault(b => b.Support == p.Support && b.Size == p.Size && b.Frame == p.Frame && b.Mat == null);
-                var mat = bare == null ? 0m : Math.Max(0m, p.Price - bare.Price);   // supplément passe-partout du moteur
+                var mat = bare == null ? 0m   // supplément passe-partout tiré des COÛTS, jamais d'un écart de prix après plancher
+                    : PriceLadderPricing.MatSurcharge(p.CostCents, bare.CostCents, settings.Coefficient, settings.VatRate);
                 return p with
                 {
                     Price = forOrder
