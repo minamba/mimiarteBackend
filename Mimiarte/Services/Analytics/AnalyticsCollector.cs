@@ -88,6 +88,11 @@ namespace Mimiarte.Api.Services.Analytics
             var day = DayOf(nowUtc, _options.TimeZone);
             var ip = ClientIp(http);
             var visitor = await _tracker.VisitorHashAsync(day, ip?.ToString() ?? "?", userAgent, ct);
+            // Compléments robots (Min's, 25/12/2026) : agents Meta et aperçus de liens, headless (Sec-CH-UA),
+            // rafale de visites d'un même lien utm. Consultés seulement si la visite n'est pas déjà écartée.
+            reason ??= AnalyticsBotSignatures.Reason(userAgent, http.Request.Headers["Sec-CH-UA"].ToString());
+            reason ??= AnalyticsBurstGuard.Shared.Check(!isEvent,
+                AnalyticsBurstGuard.Key(hit.UtmSource, hit.UtmMedium, hit.UtmCampaign), $"{visitor}", nowUtc);
 
             if (reason != null)
             {
