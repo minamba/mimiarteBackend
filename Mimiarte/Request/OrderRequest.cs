@@ -22,6 +22,12 @@ namespace Mimiarte.Api.Request
 
         /// <summary>Langue du site (mention des offres) ; absente = français.</summary>
         public string? Language { get; set; }
+
+        /// <summary>Code promo saisi (facultatif) : contrôles possibles au panier, contrôle complet à la commande.</summary>
+        public string? PromoCode { get; set; }
+
+        /// <summary>E-mail déjà saisi (facultatif) ; il ne sert pas encore aux contrôles « une fois par personne ».</summary>
+        public string? Email { get; set; }
     }
 
     /// <summary>
@@ -69,6 +75,9 @@ namespace Mimiarte.Api.Request
 
         /// <summary>Case décochée par défaut « Je ne souhaite pas recevoir les offres et nouveautés Mimiarte par e-mail ».</summary>
         public bool RefuseOffers { get; set; }
+
+        /// <summary>Code promo (facultatif) : contrôle complet (client, e-mail, adresse de livraison) puis réservation.</summary>
+        public string? PromoCode { get; set; }
     }
 
     /// <summary>Paiement de test (développement uniquement) : valider ou abandonner le paiement simulé.</summary>

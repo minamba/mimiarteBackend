@@ -48,6 +48,11 @@ namespace Mimiarte.Domain.Promotions
 
         Task AddEventAsync(PromoEvent e, CancellationToken ct = default);
         Task<IReadOnlyList<PromoEvent>> ListEventsAsync(int limit, CancellationToken ct = default);
+        /// <summary>Historique par pages (le plus récent d'abord) et nombre total de lignes.</summary>
+        Task<(IReadOnlyList<PromoEvent> Items, int Total)> PageEventsAsync(int page, int pageSize, CancellationToken ct = default)
+            => throw new NotSupportedException();
+        /// <summary>Vide l'historique ; renvoie le nombre de lignes supprimées.</summary>
+        Task<int> ClearEventsAsync(CancellationToken ct = default) => throw new NotSupportedException();
 
         /// <summary>Historique des prix (changements seulement) des œuvres données, par variante « support|format|cadre|passe-partout ».</summary>
         Task<IReadOnlyDictionary<(int ArtworkId, string Variant), IReadOnlyList<PricePoint>>> PriceHistoryAsync(IReadOnlyCollection<int> artworkIds, CancellationToken ct = default);

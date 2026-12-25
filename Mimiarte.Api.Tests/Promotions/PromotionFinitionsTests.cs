@@ -207,8 +207,8 @@ namespace Mimiarte.Api.Tests.Promotions
         public void Saisie_langue_inconnue_refusee()
         {
             var body = new PromoOfferBody("Hiver", "Offre d’hiver", DiscountKinds.Percent, 20m, OfferTargets.Site, null, null, null, true, false,
-                new Dictionary<string, string?> { ["es"] = "Oferta" });
-            Assert.Equal("Langue de mention inconnue : es.", PromotionRules.Validate(PromotionsController.ToOffer(1, body, null)));
+                new Dictionary<string, string?> { ["xx"] = "Oferta" });   // es, it, ar, zh acceptées depuis les codes promo (24/12)
+            Assert.Equal("Langue de mention inconnue : xx.", PromotionRules.Validate(PromotionsController.ToOffer(1, body, null)));
         }
     }
 }

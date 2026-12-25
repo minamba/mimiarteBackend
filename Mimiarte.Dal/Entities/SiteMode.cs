@@ -9,5 +9,7 @@ namespace Mimiarte.Dal.Entities
         public DateTime? ReopenAt { get; set; }
         public DateTime ChangedAt { get; set; }
         public string? ChangedBy { get; set; }
+        public bool WaitingRoomEnabled { get; set; }
+        public int WaitingRoomCapacity { get; set; } = 300;
     }
 }

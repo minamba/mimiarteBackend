@@ -605,5 +605,17 @@
   "Nos coups de cœur": "اختياراتنا المفضّلة",
   "Les œuvres que la galerie Mimiarte aime particulièrement en ce moment : tirages d’art et toiles, encadrés à la commande.": "الأعمال التي يحبّها معرض Mimiarte بشكل خاص في الوقت الحالي: طبعات فنية ولوحات قماشية، تُؤطَّر عند الطلب.",
   "Livraison internationale": "التوصيل الدولي",
-  "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.": "تكاليف ومواعيد توصيل Mimiarte حسب البلد: مجاني داخل الاتحاد الأوروبي، وخارجه يتحمّل المستلم أي رسوم جمركية محتملة."
+  "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.": "تكاليف ومواعيد توصيل Mimiarte حسب البلد: مجاني داخل الاتحاد الأوروبي، وخارجه يتحمّل المستلم أي رسوم جمركية محتملة.",
+  "Code promo {code}": "رمز الخصم {code}",
+  "Ce compte a été créé avec Google. Connectez-vous avec Google, ou cliquez sur « Mot de passe oublié » pour créer un mot de passe.": "تم إنشاء هذا الحساب باستخدام Google. سجّل الدخول باستخدام Google، أو انقر على «نسيت كلمة المرور» لإنشاء كلمة مرور.",
+  "{discount} sur tout le site": "{discount} على كامل الموقع",
+  "{discount} sur toute la collection {collection}": "{discount} على كامل مجموعة {collection}",
+  "{discount} sur les collections {collections}": "{discount} على مجموعات {collections}",
+  "{discount} sur le tableau « {title} »": "{discount} على لوحة «{title}»",
+  "{discount} sur le tableau « {title} » de la collection {collection}": "{discount} على لوحة «{title}» من مجموعة {collection}",
+  "{discount} sur les tableaux {titles}": "{discount} على اللوحات {titles}",
+  "{discount} sur une sélection de tableaux": "{discount} على تشكيلة من اللوحات",
+  "{discount} sur votre première commande avec le code {code}": "{discount} على طلبك الأول باستخدام الرمز {code}",
+  "{text} (première commande) avec le code {code}": "{text} (الطلب الأول) باستخدام الرمز {code}",
+  "{text} avec le code {code}": "{text} باستخدام الرمز {code}"
 }

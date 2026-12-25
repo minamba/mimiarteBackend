@@ -6,6 +6,8 @@ using Mimiarte.Api.Pricing;
 using Mimiarte.Api.Security;
 using Mimiarte.Api.Services;
 using Mimiarte.Api.Services.Promotions;
+using Mimiarte.Api.Services.Translations;
+using Mimiarte.Domain.Translations;
 using Mimiarte.Api.Utils;
 using Mimiarte.Domain.Promotions;
 using Mimiarte.Domain.Services;
@@ -13,10 +15,14 @@ using Mimiarte.Security;
 
 namespace Mimiarte.Api.Controllers
 {
-    /// <summary>Offre saisie dans l'admin (dates en UTC, le front convertit l'heure de Paris).</summary>
+    /// <summary>
+    /// Offre saisie dans l'admin (dates en UTC, le front convertit l'heure de Paris). BannerTexts = texte du bandeau sous la
+    /// navbar par langue (fr obligatoire si ShowInBanner) ; ShowInBanner absent = affichée s'il y a un texte français.
+    /// </summary>
     public sealed record PromoOfferBody(string? Name, string? Mention, string? Kind, decimal Value, string? Target,
         List<string>? TargetKeys, DateTime? StartsAtUtc, DateTime? EndsAtUtc, bool Enabled, bool ShowCountdown,
-        Dictionary<string, string?>? Mentions = null);
+        Dictionary<string, string?>? Mentions = null,
+        Dictionary<string, string?>? BannerTexts = null, bool? ShowInBanner = null);
 
     public sealed record PromoVisibilityBody(bool Visible);
 
@@ -57,14 +63,15 @@ namespace Mimiarte.Api.Controllers
         private readonly ILogger<PromotionsController> _logger;
         private readonly IMemoryCache _cache;
         private readonly IPriceHistoryRecorder _recorder;
+        private readonly ICollectionService? _collections;
 
         /// <summary>Prix des cartes gardés 60 s (listes très consultées ; une offre allumée s'y voit en une minute au plus).</summary>
         public static readonly TimeSpan CardsCache = TimeSpan.FromSeconds(60);
 
         public PromotionsController(IPromotionStore store, IPromotionPricingLoader pricing, IArtworkService artworks,
             IOfferCalculator offers, IFileStorageService files, ILogger<PromotionsController> logger, IMemoryCache cache,
-            IPriceHistoryRecorder recorder)
-        { _store = store; _pricing = pricing; _artworks = artworks; _offers = offers; _files = files; _logger = logger; _cache = cache; _recorder = recorder; }
+            IPriceHistoryRecorder recorder, ICollectionService? collections = null)
+        { _store = store; _pricing = pricing; _artworks = artworks; _offers = offers; _files = files; _logger = logger; _cache = cache; _recorder = recorder; _collections = collections; }
 
         private static string Lang(string? lang) => Languages.Contains(lang ?? "") ? lang! : "fr";
 
@@ -91,6 +98,111 @@ namespace Mimiarte.Api.Controllers
                 offers = offers.Select(o => new { o.Id, mention = PromotionRules.MentionFor(o.Mention, o.Mentions, Lang(lang)), o.Target, o.TargetKeys }),
             });
         }
+
+        /// <summary>
+        /// Bandeau sous la navbar : offres actives (dates + interrupteur) marquées « bandeau » avec un texte, dans la langue
+        /// demandée (sinon le français). Lien : une seule collection → sa page, un seul tableau → sa fiche, sinon null ; les
+        /// slugs sont rendus à part pour que le site construise l'adresse dans la bonne langue. Gardé 60 s, comme les cartes.
+        /// </summary>
+        [HttpGet("api/promotions/banner")]
+        public async Task<IActionResult> Banner([FromQuery] string? lang)
+        {
+            var l = Lang(lang);
+            var result = await _cache.GetOrCreateAsync($"promotions:banner:{l}", async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = CardsCache;
+                var offers = PromotionRules.BannerOffers(await _store.ListOffersAsync(Ct), DateTime.UtcNow);
+                var translations = HttpContext?.RequestServices?.GetService<Mimiarte.Api.Services.Translations.TranslationService>();
+                var items = new List<object>();
+                foreach (var o in offers)
+                {
+                    var (collectionNames, works, collectionSlug, artworkSlug) = await BannerTargetsAsync(o, l, translations);
+                    items.Add(new
+                    {
+                        id = o.Id,
+                        code = (string?)null,
+                        text = AutoBannerText.Build(o, l, collectionNames, works),
+                        link = BannerLink(collectionSlug, artworkSlug),
+                        collectionSlug,
+                        artworkSlug,
+                        endsAt = o.ShowCountdown ? o.EndsAtUtc : null,
+                    });
+                }
+                // Codes promo ouverts à tous, cochés « Afficher dans le bandeau » et utilisables maintenant.
+                if (HttpContext?.RequestServices?.GetService<IPromoCodeStore>() is { } codes)
+                {
+                    try
+                    {
+                        var now = DateTime.UtcNow;
+                        var shown = (await codes.ListAsync(Ct)).Where(c => c.ShowInBanner && c.Scope != PromoCodeScopes.Customers && c.ShownInBannerFor(l)).ToList();
+                        var usage = shown.Count > 0 ? await codes.UsageAsync(shown.Select(c => c.Id).ToList(), now, Ct) : new Dictionary<int, PromoCodeUsage>();
+                        foreach (var c in shown.Where(c => PromoCodeRules.Status(c, usage.GetValueOrDefault(c.Id) ?? PromoCodeUsage.None, now) == PromoCodeStatuses.Active).OrderBy(c => c.Id))
+                        {
+                            var target = c.Scope switch { PromoCodeScopes.Collections => OfferTargets.Collections, PromoCodeScopes.Artworks => OfferTargets.Artworks, _ => OfferTargets.Site };
+                            var asOffer = new PromoOffer(0, c.Code, "", c.Kind, c.Value, target, c.TargetKeys, c.StartsAtUtc, c.EndsAtUtc, true, false, null);
+                            var (collectionNames, works, collectionSlug, artworkSlug) = await BannerTargetsAsync(asOffer, l, translations);
+                            items.Add(new
+                            {
+                                id = -c.Id,   // négatif : jamais confondu avec une promotion
+                                code = c.Code,
+                                text = AutoBannerText.BuildCode(c, AutoBannerText.Build(asOffer, l, collectionNames, works), l),
+                                link = BannerLink(collectionSlug, artworkSlug),
+                                collectionSlug,
+                                artworkSlug,
+                                endsAt = (DateTime?)null,
+                            });
+                        }
+                    }
+                    catch (Exception ex) { _logger.LogWarning(ex, "Bandeau : codes promo illisibles."); }
+                }
+                return new { items };
+            });
+            Response.Headers.CacheControl = "no-cache";
+            return Ok(result);
+        }
+
+        /// <summary>Noms (traduits) et slugs de la cible d'une offre ou d'un code, pour le texte et le lien du bandeau.</summary>
+        private async Task<(List<string> CollectionNames, List<(string Title, string? Collection)> Works, string? CollectionSlug, string? ArtworkSlug)>
+            BannerTargetsAsync(PromoOffer o, string l, Mimiarte.Api.Services.Translations.TranslationService? translations)
+        {
+            string? collectionSlug = null, artworkSlug = null;
+            var collectionNames = new List<string>();
+            var works = new List<(string Title, string? Collection)>();
+            try
+            {
+                var ids = o.TargetKeys.Select(k => int.TryParse(k, out var n) ? n : 0).Where(n => n > 0).Distinct().ToList();
+                if (o.Target == OfferTargets.Collections && _collections != null)
+                {
+                    var cols = new List<Mimiarte.Domain.Models.Collection>();
+                    foreach (var id in ids) if (await _collections.GetCollectionByIdAsync(id) is { } c) cols.Add(c);
+                    var names = translations != null ? await translations.CollectionNamesAsync(cols.Select(c => c.Id), l, Ct) : new Dictionary<int, string>();
+                    collectionNames.AddRange(cols.Select(c => names.GetValueOrDefault(c.Id) ?? c.Name ?? string.Empty).Where(n => n.Length > 0));
+                    if (ids.Count == 1) collectionSlug = cols.FirstOrDefault()?.Slug;
+                }
+                else if (o.Target == OfferTargets.Artworks)
+                {
+                    var arts = new List<Mimiarte.Domain.Models.Artwork>();
+                    foreach (var id in ids) if (await _artworks.GetArtworkByIdAsync(id) is { IsOnSite: true } a) arts.Add(a);
+                    var titles = translations != null ? await translations.ArtworkTitlesAsync(arts.Select(a => a.Id), l, Ct) : new Dictionary<int, string>();
+                    var colNames = translations != null ? await translations.CollectionNamesAsync(arts.Select(a => a.CollectionId), l, Ct) : new Dictionary<int, string>();
+                    foreach (var a in arts)
+                    {
+                        var colName = colNames.GetValueOrDefault(a.CollectionId) ?? a.CollectionName;
+                        if (string.IsNullOrWhiteSpace(colName) && _collections != null)
+                            colName = (await _collections.GetCollectionByIdAsync(a.CollectionId))?.Name;
+                        works.Add((titles.GetValueOrDefault(a.Id) ?? a.Title ?? string.Empty, colName));
+                    }
+                    if (ids.Count == 1) artworkSlug = arts.FirstOrDefault()?.Slug;
+                }
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "Bandeau : cible de l'offre {Id} introuvable.", o.Id); }
+            return (collectionNames, works, collectionSlug, artworkSlug);
+        }
+
+        /// <summary>Lien du bandeau (chemin français ; le site le refait dans sa langue à partir des slugs).</summary>
+        public static string? BannerLink(string? collectionSlug, string? artworkSlug)
+            => !string.IsNullOrWhiteSpace(collectionSlug) ? $"/collections/{collectionSlug}"
+                : !string.IsNullOrWhiteSpace(artworkSlug) ? $"/artworks/{artworkSlug}" : null;
 
         /// <summary>Fiche œuvre : prix remisé de chaque combinaison (prix barré seulement s'il est légal).</summary>
         [HttpGet("api/promotions/artworks/{slug}")]
@@ -147,6 +259,26 @@ namespace Mimiarte.Api.Controllers
         }
 
         // ================================================================== admin
+
+        /// <summary>Historique (promotions et codes promo), 100 lignes par page, le plus récent d'abord.</summary>
+        [HttpGet("api/admin/promotions/events")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public async Task<IActionResult> Events([FromQuery] int page = 1)
+        {
+            const int size = 100;
+            var (items, total) = await _store.PageEventsAsync(Math.Max(1, page), size, Ct);
+            return Ok(new { items, total, page = Math.Max(1, page), pageSize = size, pages = Math.Max(1, (total + size - 1) / size) });
+        }
+
+        /// <summary>Vide l'historique. Une ligne « historique vidé » reste, pour savoir qui l'a fait et quand.</summary>
+        [HttpDelete("api/admin/promotions/events")]
+        [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
+        public async Task<IActionResult> ClearEvents()
+        {
+            var removed = await _store.ClearEventsAsync(Ct);
+            await _store.AddEventAsync(new PromoEvent(DateTime.UtcNow, Who, "historique", 0, "suppression", $"{removed} ligne(s) supprimée(s)"), Ct);
+            return Ok(new { removed });
+        }
 
         [HttpGet("api/admin/promotions")]
         [Authorize(Roles = Roles.Admin), RequirePermission(AdminPermissions.Promotions)]
@@ -300,11 +432,44 @@ namespace Mimiarte.Api.Controllers
             if (id is int i && (previous = await _store.GetOfferAsync(i, Ct)) == null) return NotFound(new { message = "Offre introuvable." });
             var offer = ToOffer(id ?? 0, body, previous);
             if (PromotionRules.Validate(offer) is { } error) return BadRequest(new { message = error });
+            offer = await TranslateMentions(offer, previous);
             await RecordPrices();   // bornes passées relevées avec l'offre telle qu'elle était
             var saved = await _store.SaveOfferAsync(offer, Ct);
             await RecordPrices();   // nouveau prix pratiqué relevé tout de suite (interrupteur, valeur, cible, dates)
             await Log("offer", saved.Id, id == null ? "creation" : "modification", Describe(saved));
+            ForgetBanner();
             return Ok(saved);
+        }
+
+        /// <summary>
+        /// Mention traduite par Claude dans les langues laissées vides, et dans celles restées identiques à l'ancienne
+        /// traduction quand le français a changé (traduction devenue fausse). Une traduction tapée à la main est gardée.
+        /// En cas d'échec (clé absente, réseau) : enregistrée quand même, repli sur le français.
+        /// </summary>
+        private async Task<PromoOffer> TranslateMentions(PromoOffer offer, PromoOffer? previous)
+        {
+            var translator = HttpContext?.RequestServices?.GetService<ContentTranslator>();
+            if (translator is not { IsConfigured: true }) return offer;
+            var mentions = new Dictionary<string, string>(offer.Mentions ?? new Dictionary<string, string>());
+            var frenchChanged = previous != null && previous.Mention.Trim() != offer.Mention.Trim();
+            var todo = PromotionRules.MentionLanguages.Where(l =>
+                !mentions.TryGetValue(l, out var cur) || string.IsNullOrWhiteSpace(cur)
+                || (frenchChanged && previous!.Mentions != null && previous.Mentions.TryGetValue(l, out var old) && old == cur)).ToList();
+            if (todo.Count == 0) return offer;
+            try
+            {
+                var source = new TranslationSource("promotion", offer.Id, new Dictionary<string, string> { ["mention"] = offer.Mention });
+                var result = await translator.TranslateAsync(source, todo, Ct);
+                foreach (var (lang, values) in result)
+                    if (values.TryGetValue("mention", out var text) && !string.IsNullOrWhiteSpace(text))
+                        mentions[lang] = text.Length > 60 ? text[..60].TrimEnd() : text;
+                return offer with { Mentions = mentions };
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Traduction de la mention de l'offre {Id} impossible : repli sur le français.", offer.Id);
+                return offer;
+            }
         }
 
         /// <summary>Prévisualisation avant activation : œuvres touchées et prix (sans rien enregistrer).</summary>
@@ -342,6 +507,7 @@ namespace Mimiarte.Api.Controllers
             await _store.DeleteOfferAsync(id, Ct);
             await RecordPrices();   // fin de la remise relevée à l'heure de la suppression
             await Log("offer", id, "suppression", Describe(offer));
+            ForgetBanner();
             return Ok(new { id });
         }
 
@@ -360,14 +526,27 @@ namespace Mimiarte.Api.Controllers
                 : (b.TargetKeys ?? new()).Select(k => k?.Trim() ?? "").Where(k => k.Length is > 0 and <= 60).Distinct().Take(500).ToList();
             var stillRunning = previous is { Enabled: true } && !(previous.EndsAtUtc is { } end && end <= now);
             var activated = b.Enabled ? (stillRunning ? previous!.ActivatedAtUtc : now) : null;
-            // Mentions traduites : clés « en », « de » seulement (une autre clé est refusée par Validate) ; vide = français.
+            // Mentions traduites : en, de, es, it, ar, zh (une autre clé est refusée par Validate) ; vide = français.
             var mentions = (b.Mentions ?? new()).Where(m => !string.IsNullOrWhiteSpace(m.Value))
                 .ToDictionary(m => m.Key.Trim().ToLowerInvariant(), m => m.Value!.Trim());
+            // Bandeau : textes non vides par langue (une langue inconnue est refusée par Validate).
+            var banner = (b.BannerTexts ?? new()).Where(m => !string.IsNullOrWhiteSpace(m.Value))
+                .GroupBy(m => m.Key.Trim().ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Value!.Trim());
+            var showInBanner = b.ShowInBanner ?? banner.ContainsKey("fr");
             return new PromoOffer(id, b.Name?.Trim() ?? "", b.Mention?.Trim() ?? "", b.Kind ?? "", b.Value, target, keys,
-                Utc(b.StartsAtUtc), Utc(b.EndsAtUtc), b.Enabled, b.ShowCountdown, activated, mentions);
+                Utc(b.StartsAtUtc), Utc(b.EndsAtUtc), b.Enabled, b.ShowCountdown, activated, mentions, banner, showInBanner);
         }
 
         private static DateTime? Utc(DateTime? d) => d is null ? null : d.Value.Kind == DateTimeKind.Utc ? d : d.Value.ToUniversalTime();
+
+        /// <summary>Bandeau mis à jour tout de suite après une modification de l'admin (sinon dans la minute).</summary>
+        private void ForgetBanner() => ForgetBannerCache(_cache);
+
+        /// <summary>Oublie le bandeau gardé en cache, dans toutes les langues (aussi appelé par Admin · Codes promo).</summary>
+        public static void ForgetBannerCache(IMemoryCache cache)
+        {
+            foreach (var l in Languages) cache.Remove($"promotions:banner:{l}");
+        }
 
         private static string Describe(PromoOffer o)
             => $"{o.Name} · {(o.Kind == DiscountKinds.Percent ? $"-{o.Value} %" : $"-{o.Value} €")} · {o.Target}" +

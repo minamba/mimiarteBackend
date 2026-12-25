@@ -313,6 +313,10 @@ namespace Mimiarte.Dal.Repositories
             e.LastSyncAt = m.LastSyncAt;
             e.InternalNote = Cut(m.InternalNote, 2000);
             e.Attention = Cut(m.Attention, 1000);
+            e.PromoCodeId = m.PromoCodeId;
+            e.PromoCode = Cut(m.PromoCode, 30);
+            e.PromoCodeDiscountCents = m.PromoCodeDiscountCents;
+            e.EmailKey = Cut(m.EmailKey, 256);
         }
 
         private static Order ToEntity(OrderModel m)
@@ -342,6 +346,7 @@ namespace Mimiarte.Dal.Repositories
             PromoName = i.PromoName,
             PromoMention = i.PromoMention,
             PromoDiscountCents = i.PromoDiscountCents,
+            CodeDiscountCents = i.CodeDiscountCents,
         };
 
         private static OrderEvent ToEntity(OrderEventModel e, DateTime fallback) => new()
@@ -410,6 +415,10 @@ namespace Mimiarte.Dal.Repositories
             LastSyncAt = e.LastSyncAt,
             InternalNote = e.InternalNote,
             Attention = e.Attention,
+            PromoCodeId = e.PromoCodeId,
+            PromoCode = e.PromoCode,
+            PromoCodeDiscountCents = e.PromoCodeDiscountCents,
+            EmailKey = e.EmailKey,
             Items = e.Items.OrderBy(i => i.Id).Select(i => new OrderItemModel
             {
                 Id = i.Id,
@@ -432,6 +441,7 @@ namespace Mimiarte.Dal.Repositories
                 PromoName = i.PromoName,
                 PromoMention = i.PromoMention,
                 PromoDiscountCents = i.PromoDiscountCents,
+                CodeDiscountCents = i.CodeDiscountCents,
             }).ToList(),
             Events = e.Events.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Select(x => new OrderEventModel
             {

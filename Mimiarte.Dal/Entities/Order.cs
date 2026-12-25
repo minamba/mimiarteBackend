@@ -59,6 +59,10 @@
         public DateTime? LastSyncAt { get; set; }
         public string? InternalNote { get; set; }
         public string? Attention { get; set; }
+        public int? PromoCodeId { get; set; }
+        public string? PromoCode { get; set; }
+        public long? PromoCodeDiscountCents { get; set; }
+        public string? EmailKey { get; set; }
 
         public virtual Customer? Customer { get; set; }
         public virtual ICollection<OrderItem> Items { get; set; } = new List<OrderItem>();
@@ -88,6 +92,7 @@
         public string? PromoName { get; set; }
         public string? PromoMention { get; set; }
         public long? PromoDiscountCents { get; set; }
+        public long? CodeDiscountCents { get; set; }
 
         public virtual Order? Order { get; set; }
     }

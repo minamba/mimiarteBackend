@@ -112,6 +112,14 @@ namespace Mimiarte.IdentityServer.Pages.Account
                 return Page();
             }
 
+            // Compte créé avec Google, sans mot de passe : on l'explique au lieu d'un « mot de passe incorrect »
+            // incompréhensible. « Mot de passe oublié » lui permet d'en créer un et d'utiliser les deux connexions.
+            if (!await _userManager.HasPasswordAsync(user))
+            {
+                ErrorMessage = T("Ce compte a été créé avec Google. Connectez-vous avec Google, ou cliquez sur « Mot de passe oublié » pour créer un mot de passe.");
+                return Page();
+            }
+
             var result = await _signInManager.PasswordSignInAsync(user, Input.Password, isPersistent: Input.RememberMe, lockoutOnFailure: true);
 
             if (result.IsLockedOut)

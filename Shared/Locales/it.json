@@ -605,5 +605,17 @@
   "Nos coups de cœur": "I nostri preferiti",
   "Les œuvres que la galerie Mimiarte aime particulièrement en ce moment : tirages d’art et toiles, encadrés à la commande.": "Le opere che la galleria Mimiarte ama di più in questo momento: stampe d’arte e tele, incorniciate su ordinazione.",
   "Livraison internationale": "Spedizione internazionale",
-  "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.": "Costi e tempi di consegna di Mimiarte per paese: gratuita nell’Unione europea; fuori dall’UE, eventuali dazi doganali sono a carico del destinatario."
+  "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.": "Costi e tempi di consegna di Mimiarte per paese: gratuita nell’Unione europea; fuori dall’UE, eventuali dazi doganali sono a carico del destinatario.",
+  "Code promo {code}": "Codice promozionale {code}",
+  "Ce compte a été créé avec Google. Connectez-vous avec Google, ou cliquez sur « Mot de passe oublié » pour créer un mot de passe.": "Questo account è stato creato con Google. Accedi con Google oppure clicca su «Password dimenticata» per creare una password.",
+  "{discount} sur tout le site": "{discount} su tutto il sito",
+  "{discount} sur toute la collection {collection}": "{discount} su tutta la collezione {collection}",
+  "{discount} sur les collections {collections}": "{discount} sulle collezioni {collections}",
+  "{discount} sur le tableau « {title} »": "{discount} sul quadro «{title}»",
+  "{discount} sur le tableau « {title} » de la collection {collection}": "{discount} sul quadro «{title}» della collezione {collection}",
+  "{discount} sur les tableaux {titles}": "{discount} sui quadri {titles}",
+  "{discount} sur une sélection de tableaux": "{discount} su una selezione di quadri",
+  "{discount} sur votre première commande avec le code {code}": "{discount} sul tuo primo ordine con il codice {code}",
+  "{text} (première commande) avec le code {code}": "{text} (primo ordine) con il codice {code}",
+  "{text} avec le code {code}": "{text} con il codice {code}"
 }

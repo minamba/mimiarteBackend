@@ -116,7 +116,7 @@ namespace Mimiarte.Api.Tests.Promotions
             var priceA = PromotionRules.DiscountedPrice(basePrice, store.Offers[0])!.Value;
             var applied = await ApplyAt(store, startB.AddHours(1));
             Assert.Equal(PromotionRules.DiscountedPrice(basePrice, store.Offers[1]), applied!.Price);
-            Assert.Equal(priceA, applied.ReferencePrice);   // et non le prix normal : la promo de 6 h compte
+            Assert.Equal(basePrice, applied.ReferencePrice);   // prix barré = prix normal
             Assert.True(priceA < basePrice);
         }
 

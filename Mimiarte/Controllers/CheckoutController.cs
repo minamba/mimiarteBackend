@@ -25,12 +25,15 @@ namespace Mimiarte.Api.Controllers
             _logger = logger;
         }
 
+        private string? ClientIp => HttpContext == null ? null : Mimiarte.Api.Services.Analytics.AnalyticsCollector.ClientIp(HttpContext)?.ToString();
+
         [HttpPost("quote")]
         [SwaggerResponse(200, "Panier recalculé : prix réels, lignes indisponibles, total, mention TVA, moyen de paiement")]
         public async Task<IActionResult> Quote([FromBody] CartQuoteRequest request)
         {
             Response.Headers.CacheControl = "no-store";
-            return Ok(await _checkout.QuoteAsync(request));
+            // Code promo trop essayé (anti force brute) : le panier répond quand même, promoCode.errorCode = PROMO_TOO_MANY.
+            return Ok(await _checkout.QuoteAsync(request, User.ToCustomerIdentity(), ClientIp));
         }
 
         [HttpGet("shipping")]
@@ -52,11 +55,12 @@ namespace Mimiarte.Api.Controllers
         [SwaggerResponse(200, "Commande créée : adresse de la page de paiement (Stripe, ou paiement de test en développement)")]
         [SwaggerResponse(400, "Panier ou coordonnées invalides")]
         [SwaggerResponse(409, "Achats suspendus (mode du site), paiement indisponible, ou maintenance (code PAIEMENT_MAINTENANCE)")]
+        [SwaggerResponse(429, "Trop de codes promo inconnus essayés depuis cette adresse (code PROMO_TOO_MANY)")]
         public async Task<IActionResult> Create([FromBody] CheckoutRequest request)
         {
             try
             {
-                var result = await _checkout.CreateAsync(request, User.ToCustomerIdentity());
+                var result = await _checkout.CreateAsync(request, User.ToCustomerIdentity(), ClientIp);
                 return result.Status switch
                 {
                     OperationStatus.Success => Ok(new
@@ -67,7 +71,9 @@ namespace Mimiarte.Api.Controllers
                         paymentMode = result.Value.PaymentMode,
                     }),
                     OperationStatus.Conflict => Conflict(new { code = result.Code, message = result.Message }),
-                    _ => BadRequest(new { message = result.Message }),
+                    OperationStatus.TooManyRequests => StatusCode(429, new { code = result.Code, message = result.Message }),
+                    // Code promo refusé : code = PROMO_* (contrat API ↔ site) ; autres refus : code null.
+                    _ => BadRequest(new { code = result.Code, message = result.Message }),
                 };
             }
             catch (Exception ex)

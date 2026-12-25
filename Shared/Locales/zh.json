@@ -605,5 +605,17 @@
   "Nos coups de cœur": "我们的心头好",
   "Les œuvres que la galerie Mimiarte aime particulièrement en ce moment : tirages d’art et toiles, encadrés à la commande.": "Mimiarte 画廊当下最钟爱的作品：艺术印刷品与画布作品，按订单装裱。",
   "Livraison internationale": "国际配送",
-  "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.": "Mimiarte 各国配送费用与时效：欧盟境内免费配送；欧盟以外地区，可能产生的关税由收件人承担。"
+  "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.": "Mimiarte 各国配送费用与时效：欧盟境内免费配送；欧盟以外地区，可能产生的关税由收件人承担。",
+  "Code promo {code}": "优惠码 {code}",
+  "Ce compte a été créé avec Google. Connectez-vous avec Google, ou cliquez sur « Mot de passe oublié » pour créer un mot de passe.": "此账户是通过 Google 创建的。请使用 Google 登录，或点击“忘记密码”来设置密码。",
+  "{discount} sur tout le site": "全站 {discount}",
+  "{discount} sur toute la collection {collection}": "{collection} 系列全部作品 {discount}",
+  "{discount} sur les collections {collections}": "{collections} 系列 {discount}",
+  "{discount} sur le tableau « {title} »": "画作《{title}》{discount}",
+  "{discount} sur le tableau « {title} » de la collection {collection}": "{collection} 系列画作《{title}》{discount}",
+  "{discount} sur les tableaux {titles}": "画作 {titles} {discount}",
+  "{discount} sur une sélection de tableaux": "精选画作 {discount}",
+  "{discount} sur votre première commande avec le code {code}": "首单 {discount}，优惠码 {code}",
+  "{text} (première commande) avec le code {code}": "{text}（限首单），优惠码 {code}",
+  "{text} avec le code {code}": "{text}，优惠码 {code}"
 }

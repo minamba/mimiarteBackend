@@ -5,8 +5,8 @@ using Stripe.Checkout;
 
 namespace Mimiarte.Api.Services.Orders
 {
-    /// <summary>Session de paiement créée chez le prestataire : son identifiant et la page où envoyer le client.</summary>
-    public record PaymentSession(string Id, string Url);
+    /// <summary>Session de paiement créée chez le prestataire : son identifiant, la page où envoyer le client et sa fin.</summary>
+    public record PaymentSession(string Id, string Url, DateTime? ExpiresAtUtc = null);
 
     /// <summary>Notification de paiement vérifiée (signature correcte) et traduite.</summary>
     public record PaymentNotification(string EventId, string Type, string? SessionId, bool Paid, string? PaymentIntentId, string? OrderNumber);
@@ -40,6 +40,12 @@ namespace Mimiarte.Api.Services.Orders
 
         /// <summary>Clé Stripe de TEST (sk_test_…) : les paiements ne sont pas réels.</summary>
         bool IsTestMode => false;
+
+        /// <summary>
+        /// Empreinte de la carte d'un paiement (PaymentIntent → LatestCharge → PaymentMethodDetails.Card.Fingerprint) :
+        /// même carte = même empreinte (anti-abus des codes promo). Null si inconnue (autre moyen de paiement, erreur).
+        /// </summary>
+        Task<string?> GetCardFingerprintAsync(string paymentIntentId, CancellationToken ct = default) => Task.FromResult<string?>(null);
     }
 
     public class StripePaymentGateway : IPaymentGateway
@@ -66,6 +72,7 @@ namespace Mimiarte.Api.Services.Orders
             IReadOnlyDictionary<int, string>? titles = null, CancellationToken ct = default)
         {
             var lang = Mimiarte.I18n.Texts.Normalize(order.Language);
+            var expiresAt = DateTime.UtcNow.AddHours(2);
             var options = new SessionCreateOptions
             {
                 Mode = "payment",
@@ -82,7 +89,7 @@ namespace Mimiarte.Api.Services.Orders
                     Metadata = new Dictionary<string, string> { ["order_number"] = order.Number },
                 },
                 // La session expire au bout de 2 h : la commande non payée est alors abandonnée.
-                ExpiresAt = DateTime.UtcNow.AddHours(2),
+                ExpiresAt = expiresAt,
                 LineItems = order.Items.Select(i => new SessionLineItemOptions
                 {
                     Quantity = i.Quantity,
@@ -94,7 +101,9 @@ namespace Mimiarte.Api.Services.Orders
                         {
                             // Nom et finition dans la langue de la commande (la commande, elle, garde le français).
                             Name = titles?.GetValueOrDefault(i.ArtworkId) ?? i.ArtworkTitle,
-                            Description = $"{Mimiarte.I18n.Texts.Label(lang, i.FinishLabel)} · {i.SizeLabel}",
+                            // Prix unitaire déjà remisé (promotion et code promo) ; la ligne rappelle le code appliqué.
+                            Description = $"{Mimiarte.I18n.Texts.Label(lang, i.FinishLabel)} · {i.SizeLabel}"
+                                + (i.CodeDiscountCents is > 0 && !string.IsNullOrEmpty(order.PromoCode) ? $" · {Mimiarte.I18n.Texts.T(lang, "Code promo {code}", ("code", order.PromoCode))}" : ""),
                             Images = PublicImage(i.ArtworkImage, publicMediaBaseUrl) is { } img ? new List<string> { img } : null,
                         },
                     },
@@ -115,7 +124,7 @@ namespace Mimiarte.Api.Services.Orders
             try
             {
                 var session = await new SessionService(Client()).CreateAsync(options, cancellationToken: ct);
-                return new PaymentSession(session.Id, session.Url);
+                return new PaymentSession(session.Id, session.Url, session.ExpiresAt == default ? expiresAt : DateTime.SpecifyKind(session.ExpiresAt, DateTimeKind.Utc));
             }
             catch (StripeException ex)
             {
@@ -173,6 +182,13 @@ namespace Mimiarte.Api.Services.Orders
                 _logger.LogWarning("Lecture de la session Stripe {Session} impossible : {Message}", sessionId, ex.Message);
                 return null;
             }
+        }
+
+        public async Task<string?> GetCardFingerprintAsync(string paymentIntentId, CancellationToken ct = default)
+        {
+            var intent = await new PaymentIntentService(Client()).GetAsync(paymentIntentId,
+                new PaymentIntentGetOptions { Expand = new List<string> { "latest_charge" } }, cancellationToken: ct);
+            return intent.LatestCharge?.PaymentMethodDetails?.Card?.Fingerprint;
         }
 
         public async Task<string> RefundAsync(string paymentIntentId, CancellationToken ct = default)

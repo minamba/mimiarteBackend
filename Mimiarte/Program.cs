@@ -192,12 +192,16 @@ builder.Services.Configure<PricingOptions>(builder.Configuration.GetSection(Pric
 builder.Services.AddScoped<IPrintCostRepository, PrintCostRepository>();
 builder.Services.AddScoped<IFiscalProfileRepository, FiscalProfileRepository>();
 builder.Services.AddScoped<ISiteModeRepository, SiteModeRepository>();
+builder.Services.AddSingleton<Mimiarte.Api.Services.Site.WaitingRoom>();
 // Expositions virtuelles (un seul moteur : scène + JSON + réglages admin).
 builder.Services.AddScoped<Mimiarte.Domain.Repositories.IExhibitionRepository, Mimiarte.Dal.Repositories.ExhibitionRepository>();
 builder.Services.AddScoped<Mimiarte.Api.Services.Exhibitions.ExhibitionService>();
 builder.Services.AddScoped<Mimiarte.Domain.Repositories.ISocialPostStore, Mimiarte.Dal.Repositories.SocialPostRepository>();   // Admin · Réseaux (planning)
 builder.Services.AddScoped<Mimiarte.Domain.Promotions.IPromotionStore, Mimiarte.Dal.Repositories.PromotionRepository>();   // Admin · Promotions
 builder.Services.AddScoped<Mimiarte.Api.Services.Promotions.IPromotionPricingLoader, Mimiarte.Api.Services.Promotions.PromotionPricingLoader>();
+builder.Services.AddScoped<Mimiarte.Domain.Promotions.IPromoCodeStore, Mimiarte.Dal.Repositories.PromoCodeRepository>();   // Admin · Codes promo
+builder.Services.AddSingleton<Mimiarte.Api.Services.Promotions.PromoCodeAttemptLimiter>();   // anti force brute des codes (par IP, en mémoire)
+builder.Services.AddScoped<Mimiarte.Api.Services.Promotions.PromoCodeService>();   // codes appliqués après les promotions : panier, commande, Stripe
 builder.Services.AddSingleton<Mimiarte.Api.Services.Promotions.PriceHistoryRecorder>();   // prix pratiqués (prix barré légal, 30 jours) : à chaque changement
 builder.Services.AddSingleton<Mimiarte.Api.Services.Promotions.IPriceHistoryRecorder>(sp => sp.GetRequiredService<Mimiarte.Api.Services.Promotions.PriceHistoryRecorder>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Mimiarte.Api.Services.Promotions.PriceHistoryRecorder>());

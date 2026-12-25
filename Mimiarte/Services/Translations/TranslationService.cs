@@ -127,6 +127,16 @@ namespace Mimiarte.Api.Services.Translations
                 .ToDictionary(kv => kv.Key.EntityId, kv => kv.Value);
         }
 
+        /// <summary>Noms traduits de collections (bandeau des promotions) ; vide en français.</summary>
+        public async Task<IReadOnlyDictionary<int, string>> CollectionNamesAsync(IEnumerable<int> ids, string? lang, CancellationToken ct = default)
+        {
+            var l = SiteLanguages.Normalize(lang);
+            if (l == SiteLanguages.Source) return new Dictionary<int, string>();
+            var t = await _repo.GetAsync(ContentKinds.Collection, ids.Distinct(), l, ct);
+            return t.Where(kv => kv.Key.Field == TranslatedFields.Name && !string.IsNullOrWhiteSpace(kv.Value))
+                .ToDictionary(kv => kv.Key.EntityId, kv => kv.Value);
+        }
+
         public async Task LocalizeAsync(IReadOnlyList<ArtworkViewModel> items, string lang, CancellationToken ct = default)
         {
             if (lang == SiteLanguages.Source || items.Count == 0) return;

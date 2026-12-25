@@ -116,22 +116,22 @@ namespace Mimiarte.Domain.Tests.Promotions
         }
 
         [Fact]
-        public void Apply_sans_historique_garde_la_remise_sans_prix_barre()
+        public void Apply_sans_historique_barre_le_prix_normal()
         {
             var applied = PromotionRules.Apply(new[] { Offer() }, Line, 109m, Now, Array.Empty<PricePoint>());
             Assert.Equal(87.2m, applied!.Price);
-            Assert.Null(applied.ReferencePrice);
+            Assert.Equal(109m, applied.ReferencePrice);
             Assert.Equal("Offre d’hiver", applied.Mention);
         }
 
         [Fact]
-        public void Apply_reference_inferieure_au_nouveau_prix_aucun_prix_barre()
+        public void Apply_barre_le_prix_normal_quel_que_soit_l_historique()
         {
-            // Prix monté de 80 à 109 il y a 10 jours : -10 % donne 98,10 €, plus cher que 80 € : pas de « fausse remise ».
+            // Prix monté de 80 à 109 il y a 10 jours : le prix barré reste le prix normal du jour (choix de l'artiste).
             var history = new[] { new PricePoint(Now.AddDays(-60), 80m), new PricePoint(Now.AddDays(-11), 109m) };
             var applied = PromotionRules.Apply(new[] { Offer(value: 10m) }, Line, 109m, Now, history);
             Assert.Equal(98.1m, applied!.Price);
-            Assert.Null(applied.ReferencePrice);
+            Assert.Equal(109m, applied.ReferencePrice);
         }
 
         [Fact]

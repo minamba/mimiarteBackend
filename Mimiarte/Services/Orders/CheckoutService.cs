@@ -1,6 +1,7 @@
 using System.Net.Mail;
 using Microsoft.Extensions.Options;
 using Mimiarte.Api.Request;
+using Mimiarte.Api.Services.Promotions;
 using Mimiarte.Api.Utils;
 using Mimiarte.Domain.Models;
 using Mimiarte.Domain.Orders;
@@ -38,13 +39,16 @@ namespace Mimiarte.Api.Services.Orders
 
         private readonly Mimiarte.Api.Services.Translations.TranslationService? _translations;
         private readonly IShippingRateRepository? _shippingRates;
+        private readonly PromoCodeService? _promoCodes;
 
         public CheckoutService(IOrderPricer pricer, IOrderRepository orders, ICustomerRepository customers, ISiteModeRepository siteModes,
             IPaymentGateway payments, IPaymentGate gate, OrderWorkflow workflow, SiteUrls urls, IOptionsSnapshot<OrderOptions> options,
             IWebHostEnvironment env, ILogger<CheckoutService> logger,
             Mimiarte.Api.Services.Translations.TranslationService? translations = null,
-            IShippingRateRepository? shippingRates = null)
+            IShippingRateRepository? shippingRates = null,
+            PromoCodeService? promoCodes = null)
         {
+            _promoCodes = promoCodes;   // codes promo (Admin · Codes promo) ; absent = aucun code accepté
             _shippingRates = shippingRates;   // tarifs par pays (admin « Livraison ») ; absent ou vide = zones de la configuration
             _translations = translations;   // titres traduits pour la page de paiement (facultatif pour les tests)
             _pricer = pricer;
@@ -188,11 +192,27 @@ namespace Mimiarte.Api.Services.Orders
         // ------------------------------------------------------------------ panier
 
         /// <summary>Panier recalculé : prix réels, lignes indisponibles, total, mention TVA, possibilité de payer.</summary>
-        public async Task<object> QuoteAsync(CartQuoteRequest request)
+        /// <param name="identity">Client connecté (codes réservés à des clients) ; null = visiteur.</param>
+        /// <param name="ip">Adresse IP (anti force brute des codes promo).</param>
+        public async Task<object> QuoteAsync(CartQuoteRequest request, CustomerIdentity? identity = null, string? ip = null)
         {
             var max = _options.Value.MaxQuantityPerLine;
             var lines = ToLines(request.Lines.Take(_options.Value.MaxLines)).Select(l => l with { Quantity = Math.Clamp(l.Quantity, 1, max) }).ToList();
             var priced = await _pricer.PriceAsync(lines);
+            // Code promo : APRÈS les promotions, au même endroit que la commande (PromoCodeService.ApplyAsync).
+            // Au panier : existence, dates, plafond, portée et client connecté seulement.
+            PromoCodeApplication? code = null;
+            if (!string.IsNullOrWhiteSpace(request.PromoCode))
+            {
+                if (_promoCodes == null)
+                    code = new PromoCodeApplication(Domain.Promotions.PromoCodeRules.NormalizeCode(request.PromoCode), null, Domain.Promotions.PromoCodeErrors.Unknown, 0, priced);
+                else
+                {
+                    var customerId = identity == null ? null : (await _customers.SyncAsync(identity))?.Id;
+                    code = await _promoCodes.ApplyAsync(priced, new PromoCodeRequest(request.PromoCode, ip, customerId, Full: false, Email: request.Email));
+                    priced = code.Lines;
+                }
+            }
             var subtotal = priced.Where(p => p.Item != null).Sum(p => p.Item!.LineTotalCents);
             var site = await _siteModes.GetCurrentAsync();
             var mode = site?.Mode ?? SiteModes.Open;
@@ -224,7 +244,10 @@ namespace Mimiarte.Api.Services.Orders
                     promoMention = p.Promo?.MentionIn(Mimiarte.Domain.Translations.SiteLanguages.Normalize(request.Language)),
                     referenceUnitPrice = p.Promo?.ReferencePrice,
                     promoEndsAt = p.Promo?.ShowCountdown == true ? p.Promo.EndsAtUtc : null,
+                    // Remise du code promo sur UN exemplaire (unitPrice l'inclut déjà) ; null = aucune.
+                    codeDiscountUnit = p.Item?.CodeDiscountCents is > 0 ? p.Item.CodeDiscountCents / 100m : (decimal?)null,
                 }),
+                promoCode = code?.View(),
                 subtotal = subtotal / 100m,
                 shipping = shippingCents / 100m,
                 total = (subtotal + shippingCents) / 100m,
@@ -250,7 +273,8 @@ namespace Mimiarte.Api.Services.Orders
 
         // ------------------------------------------------------------------ commande
 
-        public async Task<OperationResult<CheckoutResult>> CreateAsync(CheckoutRequest request, CustomerIdentity? identity)
+        /// <param name="ip">Adresse IP (anti force brute des codes promo).</param>
+        public async Task<OperationResult<CheckoutResult>> CreateAsync(CheckoutRequest request, CustomerIdentity? identity, string? ip = null)
         {
             // 1. Maintenance : aucun paiement, pour personne (administrateurs compris). Garde unique : IPaymentGate.
             if (await _gate.IsSuspendedAsync())
@@ -312,6 +336,22 @@ namespace Mimiarte.Api.Services.Orders
                 await SaveToAddressBookAsync(customer, request, addresses);
             }
 
+            // 4 bis. Code promo : contrôle COMPLET (client, e-mail, adresse de livraison), au même endroit que le panier.
+            PromoCodeApplication? code = null;
+            PromoCodeRequest? codeRequest = null;
+            if (!string.IsNullOrWhiteSpace(request.PromoCode))
+            {
+                if (_promoCodes == null)
+                    return OperationResult<CheckoutResult>.Invalid(Domain.Promotions.PromoCodeErrors.Message(Domain.Promotions.PromoCodeErrors.Unknown), Domain.Promotions.PromoCodeErrors.Unknown);
+                codeRequest = new PromoCodeRequest(request.PromoCode, ip, customer?.Id, Full: true, Email: request.Email,
+                    Country: shipping.Country, PostalCode: shipping.PostalCode, AddressLine1: shipping.Line1);
+                code = await _promoCodes.ApplyAsync(priced, codeRequest);
+                if (code.ErrorCode == Domain.Promotions.PromoCodeErrors.TooManyAttempts)
+                    return OperationResult<CheckoutResult>.TooMany(code.Error!, code.ErrorCode);
+                if (!code.Valid) return OperationResult<CheckoutResult>.Invalid(code.Error!, code.ErrorCode);
+                priced = code.Lines;
+            }
+
             var items = priced.Select(p => p.Item!).ToList();
             var orderLanguage = Mimiarte.Domain.Translations.SiteLanguages.Normalize(request.Language);
             foreach (var p in priced.Where(p => p.Promo != null)) p.Item!.PromoMention = p.Promo!.MentionIn(orderLanguage);
@@ -342,11 +382,41 @@ namespace Mimiarte.Api.Services.Orders
                 Items = items,
             };
             CopyAddresses(order, shipping, billing);
+            order.EmailKey = Domain.Promotions.PromoIdentity.EmailKey(order.Email);
+            if (code is { Valid: true }) PromoCodeService.Stamp(order, code);
             OrderWorkflow.Log(order, OrderStatuses.PendingPayment,
                 $"Commande créée ({(identity != null ? "client connecté" : "sans compte")}), en attente de paiement{(paymentMode == ModeTest ? " de TEST" : "")}.",
                 OrderAuthors.Customer);
+            if (code is { Valid: true })
+                OrderWorkflow.Log(order, null, $"Code promo {code.Code!.Code} appliqué : −{OrderEmails.Money(code.DiscountCents, order.Currency)}.", OrderAuthors.Customer);
             order = await _orders.CreateAsync(order);
             _logger.LogInformation("Commande {Number} créée ({Total} centimes, paiement {Mode}).", order.Number, order.TotalCents, paymentMode);
+
+            // 4 ter. Réservation ATOMIQUE du code (deux paiements simultanés : le second est refusé si le code ne peut plus servir).
+            if (code is { Valid: true } && _promoCodes != null)
+            {
+                string? refusal;
+                try { refusal = await _promoCodes.ReserveAsync(code, order, codeRequest!); }
+                catch (Exception ex)
+                {
+                    // Base indisponible : jamais de remise sans réservation ; la commande est abandonnée, le client peut réessayer.
+                    _logger.LogError(ex, "Réservation du code promo {Code} impossible pour {Number}.", code.Code!.Code, order.Number);
+                    refusal = null;
+                    order.Status = OrderStatuses.Cancelled;
+                    order.CancelledAt = DateTime.UtcNow;
+                    OrderWorkflow.Log(order, OrderStatuses.Cancelled, $"Code promo {code.Code.Code} : réservation impossible (erreur technique), commande abandonnée avant paiement.", OrderAuthors.System);
+                    await _orders.UpdateAsync(order);
+                    return OperationResult<CheckoutResult>.Conflict("Le code promo n’a pas pu être vérifié. Réessayez dans un instant.");
+                }
+                if (refusal != null)
+                {
+                    order.Status = OrderStatuses.Cancelled;
+                    order.CancelledAt = DateTime.UtcNow;
+                    OrderWorkflow.Log(order, OrderStatuses.Cancelled, $"Code promo {code.Code!.Code} refusé à la réservation ({refusal}) : commande abandonnée avant paiement.", OrderAuthors.System);
+                    await _orders.UpdateAsync(order);
+                    return OperationResult<CheckoutResult>.Invalid(Domain.Promotions.PromoCodeErrors.Message(refusal), refusal);
+                }
+            }
 
             // 5. Paiement
             // Adresses de retour dans la langue de la commande (/en/commande/merci…).
@@ -366,6 +436,9 @@ namespace Mimiarte.Api.Services.Orders
                 order.StripeSessionId = session.Id;
                 OrderWorkflow.Log(order, null, "Page de paiement Stripe ouverte.", OrderAuthors.System);
                 await _orders.UpdateAsync(order);
+                // La réservation du code expire avec la session Stripe.
+                if (order.PromoCodeId != null && session.ExpiresAtUtc is { } expires && _promoCodes != null)
+                    await _promoCodes.SetExpiryAsync(order, expires);
                 return OperationResult<CheckoutResult>.Ok(new CheckoutResult(order.Number, order.TrackingToken, session.Url, ModeStripe));
             }
             catch (PaymentException ex)
@@ -373,6 +446,7 @@ namespace Mimiarte.Api.Services.Orders
                 order.Status = OrderStatuses.Cancelled;
                 order.CancelledAt = DateTime.UtcNow;
                 OrderWorkflow.Log(order, OrderStatuses.Cancelled, $"Paiement impossible à préparer : {ex.Message}", OrderAuthors.System);
+                await _workflow.ReleasePromoCodeAsync(order, "paiement impossible à préparer");
                 await _orders.UpdateAsync(order);
                 return OperationResult<CheckoutResult>.Conflict(ex.Message);
             }
@@ -401,6 +475,7 @@ namespace Mimiarte.Api.Services.Orders
                 order.Status = OrderStatuses.Cancelled;
                 order.CancelledAt = DateTime.UtcNow;
                 OrderWorkflow.Log(order, OrderStatuses.Cancelled, "Paiement de test abandonné par le client.", OrderAuthors.Customer);
+                await _workflow.ReleasePromoCodeAsync(order, "paiement de test abandonné");
                 await _orders.UpdateAsync(order);
             }
             return OperationResult<Order>.Ok((await _orders.GetByIdAsync(order.Id))!);

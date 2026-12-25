@@ -47,7 +47,10 @@ namespace Mimiarte.Api.Tests.Orders
         /// <summary>Réglages Orders lus par le paiement (zones de livraison : vide = grille par défaut).</summary>
         public OrderOptions OrderOptions { get; set; } = new();
 
-        public PaymentTestKit()
+        /// <summary>Codes promo (facultatif) : stockage en mémoire branché sur le workflow et le passage de commande.</summary>
+        public Mimiarte.Api.Services.Promotions.PromoCodeService? PromoCodes { get; }
+
+        public PaymentTestKit(Mimiarte.Domain.Promotions.IPromoCodeStore? promoCodes = null, TimeProvider? clock = null)
         {
             ModeRepository.Setup(m => m.GetCurrentAsync()).ReturnsAsync(() => new SiteModeSetting { Mode = Mode });
             Gate = new SiteModePaymentGate(ModeRepository.Object, NullLogger<SiteModePaymentGate>.Instance);
@@ -112,10 +115,13 @@ namespace Mimiarte.Api.Tests.Orders
                 .Build();
             var urls = new SiteUrls(config, env.Object, monitor.Object);
 
+            if (promoCodes != null)
+                PromoCodes = new Mimiarte.Api.Services.Promotions.PromoCodeService(promoCodes, new Mimiarte.Api.Services.Promotions.PromoCodeAttemptLimiter(clock),
+                    NullLogger<Mimiarte.Api.Services.Promotions.PromoCodeService>.Instance, clock);
             Workflow = new OrderWorkflow(Orders.Object, Providers.Object, Links.Object, Artworks.Object, Email.Object, Payments.Object,
-                Gate, urls, options.Object, NullLogger<OrderWorkflow>.Instance, signedFiles: SignedFiles.Object);
+                Gate, urls, options.Object, NullLogger<OrderWorkflow>.Instance, signedFiles: SignedFiles.Object, promoCodes: promoCodes);
             Checkout = new CheckoutService(Pricer.Object, Orders.Object, Customers.Object, ModeRepository.Object, Payments.Object, Gate,
-                Workflow, urls, options.Object, env.Object, NullLogger<CheckoutService>.Instance, shippingRates: ShippingRates);
+                Workflow, urls, options.Object, env.Object, NullLogger<CheckoutService>.Instance, shippingRates: ShippingRates, promoCodes: PromoCodes);
         }
 
         /// <summary>Tarifs de livraison par pays (vide = zones de la configuration, comme avant).</summary>

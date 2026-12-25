@@ -91,14 +91,16 @@ namespace Mimiarte.Api.Tests.Promotions
         }
 
         [Fact]
-        public async Task Devis_sans_historique_aucun_prix_barre()
+        public async Task Devis_sans_historique_barre_le_prix_normal()
         {
             var kit = Kit(Pricing(Winter()));
             var quote = JsonSerializer.SerializeToElement(await kit.Checkout.QuoteAsync(new CartQuoteRequest
             {
                 Lines = new() { new CheckoutLineRequest { ArtworkId = 7, Support = "toile", Size = "40x30", Frame = "aucun", Quantity = 1 } },
             }));
-            Assert.Equal(JsonValueKind.Null, quote.GetProperty("lines")[0].GetProperty("referenceUnitPrice").ValueKind);
+            var line = quote.GetProperty("lines")[0];
+            Assert.Equal(JsonValueKind.Number, line.GetProperty("referenceUnitPrice").ValueKind);   // prix barré = prix normal
+            Assert.True(line.GetProperty("referenceUnitPrice").GetDecimal() > line.GetProperty("unitPrice").GetDecimal());
         }
 
         // ------------------------------------------------------------------ saisie admin
@@ -126,8 +128,7 @@ namespace Mimiarte.Api.Tests.Promotions
             Assert.Equal(Now.AddDays(-20),                                                         // pas encore expirée : date gardée
                 PromotionsController.ToOffer(1, body, previous with { EndsAtUtc = Now.AddDays(1) }, Now).ActivatedAtUtc);
 
-            // Prix barré = plus bas des 30 jours avant AUJOURD'HUI, donc 87,20 (= prix remisé) : aucun prix barré affiché.
-            // Avec l'ancienne activation (J-20), il vaudrait 109 € : trop haut.
+            // Prix barré = prix normal du tableau (109 €), quel que soit l'historique.
             var history = new Dictionary<(int, string), IReadOnlyList<PricePoint>>
             {
                 [(7, "toile|40x30|aucun|")] = new[] { new PricePoint(Now.AddDays(-60), 109m), new PricePoint(Now.AddDays(-20), 87.2m), new PricePoint(Now.AddDays(-10), 109m) },
@@ -135,7 +136,7 @@ namespace Mimiarte.Api.Tests.Promotions
             var applied = new PromotionPricing(new[] { prolonged }, history, Now).Apply(Confluence, Offer.Prices[0]);
             Assert.NotNull(applied);
             Assert.Equal(87.2m, applied!.Price);
-            Assert.Null(applied.ReferencePrice);
+            Assert.Equal(109m, applied.ReferencePrice);
         }
 
         [Theory]

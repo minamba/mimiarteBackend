@@ -13,8 +13,11 @@ namespace Mimiarte.Api.Services.Orders
     /// <summary>Une ligne demandée par le client : l'œuvre (id ou slug), ses options et la quantité. Aucun prix.</summary>
     public record CheckoutLine(int? ArtworkId, string? Slug, string Support, string Size, string Frame, string? Mat, int Quantity);
 
-    /// <summary>Ligne recalculée par le serveur ; Promo = remise appliquée au prix unitaire (null sans offre en vigueur).</summary>
-    public record PricedLine(int Index, OrderItem? Item, string? Error, Domain.Promotions.AppliedDiscount? Promo = null);
+    /// <summary>
+    /// Ligne recalculée par le serveur ; Promo = remise appliquée au prix unitaire (null sans offre en vigueur) ;
+    /// CollectionId = collection de l'œuvre (portée des codes promo).
+    /// </summary>
+    public record PricedLine(int Index, OrderItem? Item, string? Error, Domain.Promotions.AppliedDiscount? Promo = null, int CollectionId = 0);
 
     /// <summary>Prix réels des lignes d'un panier (jamais ceux envoyés par le navigateur).</summary>
     public interface IOrderPricer
@@ -136,7 +139,7 @@ namespace Mimiarte.Api.Services.Orders
                 Quantity = line.Quantity,
                 UnitPriceCents = (long)Math.Round(price.Price * 100m, MidpointRounding.AwayFromZero),
                 EstimatedCostCents = price.CostCents,
-            }, null);
+            }, null, null, artwork.CollectionId);
         }
 
         /// <summary>« 60 × 90 cm » : largeur × hauteur dans le sens de l'œuvre.</summary>

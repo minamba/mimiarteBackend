@@ -50,7 +50,7 @@ namespace Mimiarte.Domain.Tests.Promotions
 
             var applied = PromotionRules.Apply(offers, Line, 109m, startB.AddHours(1), history);
             Assert.Equal(87.20m, applied!.Price);
-            Assert.Equal(98.10m, applied.ReferencePrice);   // et non 109 € : la promo de 6 h compte
+            Assert.Equal(109m, applied.ReferencePrice);   // prix barré = prix normal
         }
 
         [Fact]
@@ -65,7 +65,7 @@ namespace Mimiarte.Domain.Tests.Promotions
             // Un seul relevé après T0, deux jours après la promo de 6 h : ses bornes sont rejouées, datées de leur heure.
             var history = Record(offers, T0, T0.AddDays(35).AddHours(3));
             Assert.Equal(new[] { (T0, 109m), (startA, 98.10m), (startA.AddHours(6), 109m) }, history.Select(p => (p.AtUtc, p.Price)));
-            Assert.Equal(98.10m, PromotionRules.Apply(offers, Line, 109m, startB.AddHours(1), history)!.ReferencePrice);
+            Assert.Equal(109m, PromotionRules.Apply(offers, Line, 109m, startB.AddHours(1), history)!.ReferencePrice);
         }
 
         [Fact]

@@ -26,6 +26,8 @@ namespace Mimiarte.Dal.Repositories
                 ReopenAt = setting.ReopenAt.HasValue ? DateTime.SpecifyKind(setting.ReopenAt.Value, DateTimeKind.Utc) : null,
                 ChangedAt = DateTime.UtcNow,
                 ChangedBy = setting.ChangedBy,
+                WaitingRoomEnabled = setting.WaitingRoomEnabled,
+                WaitingRoomCapacity = setting.WaitingRoomCapacity,
             };
             _context.SiteModes.Add(row);
             await _context.SaveChangesAsync();
@@ -46,6 +48,8 @@ namespace Mimiarte.Dal.Repositories
             ReopenAt = r.ReopenAt.HasValue ? DateTime.SpecifyKind(r.ReopenAt.Value, DateTimeKind.Utc) : null,
             ChangedAt = DateTime.SpecifyKind(r.ChangedAt, DateTimeKind.Utc),
             ChangedBy = r.ChangedBy,
+            WaitingRoomEnabled = r.WaitingRoomEnabled,
+            WaitingRoomCapacity = r.WaitingRoomCapacity,
         };
     }
 }

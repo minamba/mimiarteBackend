@@ -90,6 +90,9 @@ namespace Mimiarte.Dal.Repositories
             row.Enabled = offer.Enabled;
             row.ShowCountdown = offer.ShowCountdown;
             row.ActivatedAtUtc = Utc(offer.ActivatedAtUtc);
+            row.BannerTextsJson = JsonSerializer.Serialize((offer.BannerTexts ?? new Dictionary<string, string>())
+                .Where(m => !string.IsNullOrWhiteSpace(m.Value)).ToDictionary(m => m.Key, m => m.Value.Trim()));
+            row.ShowInBanner = offer.ShowInBanner;
             row.UpdatedAtUtc = now;
             await _db.SaveChangesAsync(ct);
             return ToModel(row);
@@ -112,6 +115,16 @@ namespace Mimiarte.Dal.Repositories
         public async Task<IReadOnlyList<PromoEvent>> ListEventsAsync(int limit, CancellationToken ct = default)
             => (await _db.PromoEvents.AsNoTracking().OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).Take(limit).ToListAsync(ct))
                 .Select(e => new PromoEvent(e.AtUtc, e.By, e.Entity, e.EntityId, e.Action, e.Details)).ToList();
+
+        public async Task<(IReadOnlyList<PromoEvent> Items, int Total)> PageEventsAsync(int page, int pageSize, CancellationToken ct = default)
+        {
+            var total = await _db.PromoEvents.CountAsync(ct);
+            var rows = await _db.PromoEvents.AsNoTracking().OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id)
+                .Skip((Math.Max(1, page) - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+            return (rows.Select(e => new PromoEvent(e.AtUtc, e.By, e.Entity, e.EntityId, e.Action, e.Details)).ToList(), total);
+        }
+
+        public Task<int> ClearEventsAsync(CancellationToken ct = default) => _db.PromoEvents.ExecuteDeleteAsync(ct);
 
         public async Task<IReadOnlyDictionary<(int ArtworkId, string Variant), IReadOnlyList<PricePoint>>> PriceHistoryAsync(IReadOnlyCollection<int> artworkIds, CancellationToken ct = default)
         {
@@ -143,7 +156,9 @@ namespace Mimiarte.Dal.Repositories
             r.Id, r.Name, r.Mention, r.Kind, r.Value, r.Target,
             JsonSerializer.Deserialize<List<string>>(r.TargetKeysJson) ?? new List<string>(),
             r.StartsAtUtc, r.EndsAtUtc, r.Enabled, r.ShowCountdown, r.ActivatedAtUtc,
-            JsonSerializer.Deserialize<Dictionary<string, string>>(string.IsNullOrWhiteSpace(r.MentionsJson) ? "{}" : r.MentionsJson) ?? new Dictionary<string, string>());
+            JsonSerializer.Deserialize<Dictionary<string, string>>(string.IsNullOrWhiteSpace(r.MentionsJson) ? "{}" : r.MentionsJson) ?? new Dictionary<string, string>(),
+            JsonSerializer.Deserialize<Dictionary<string, string>>(string.IsNullOrWhiteSpace(r.BannerTextsJson) ? "{}" : r.BannerTextsJson) ?? new Dictionary<string, string>(),
+            r.ShowInBanner);
 
         private static DateTime Utc(DateTime d) => d.Kind == DateTimeKind.Utc ? d : DateTime.SpecifyKind(d, DateTimeKind.Utc);
         private static DateTime? Utc(DateTime? d) => d is null ? null : Utc(d.Value);

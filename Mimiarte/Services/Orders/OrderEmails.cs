@@ -90,12 +90,22 @@ namespace Mimiarte.Api.Services.Orders
             var lang = L(o);
             return string.Concat(o.Items.Select(i => EmailService.Row(
                 $"{titles?.GetValueOrDefault(i.ArtworkId) ?? i.ArtworkTitle}{(i.Quantity > 1 ? $" × {i.Quantity}" : "")}",
-                $"{Texts.Label(lang, i.FinishLabel)} · {i.SizeLabel}{PromoSuffix(i)} — {Money(i.LineTotalCents, o.Currency, lang)}")));
+                $"{Texts.Label(lang, i.FinishLabel)} · {i.SizeLabel}{PromoSuffix(i)}{CodeSuffix(o, i, lang)} — {Money(i.LineTotalCents, o.Currency, lang)}")));
         }
 
         /// <summary>Mention de l'offre appliquée (déjà dans la langue de la commande ; EmailService.Row encode) : « · Offre d’hiver ».</summary>
         public static string PromoSuffix(OrderItem i)
             => string.IsNullOrWhiteSpace(i.PromoMention) ? "" : $" · {i.PromoMention}";
+
+        /// <summary>Remise du code promo sur une ligne, dans la langue de la commande : « · Code promo BIENVENUE10 −4,10 € ».</summary>
+        public static string CodeSuffix(Order o, OrderItem i, string? lang)
+            => i.CodeDiscountCents is not > 0 || string.IsNullOrWhiteSpace(o.PromoCode) ? ""
+                : $" · {Texts.T(lang, "Code promo {code}", ("code", o.PromoCode))} −{Money(i.CodeDiscountCents.Value, o.Currency, lang)}";
+
+        /// <summary>Ligne récapitulative « Code promo BIENVENUE10 : −12,50 € » (rien sans code).</summary>
+        public static string CodeRow(Order o, string? lang)
+            => o.PromoCodeDiscountCents is not > 0 || string.IsNullOrWhiteSpace(o.PromoCode) ? ""
+                : EmailService.Row(Texts.T(lang, "Code promo {code}", ("code", o.PromoCode)), $"−{Money(o.PromoCodeDiscountCents.Value, o.Currency, lang)}");
 
         /// <summary>Notification interne : offre, nom interne et remise d'un exemplaire (« · Offre « Hiver » −21,80 € / ex. »).</summary>
         public static string PromoInternal(OrderItem i, string currency)
@@ -120,6 +130,7 @@ namespace Mimiarte.Api.Services.Orders
             var lang = L(o);
             return EmailService.Row(Texts.T(lang, "Commande"), o.Number)
                 + Lines(o, titles)
+                + CodeRow(o, lang)
                 + EmailService.Row(Texts.T(lang, "Livraison"), o.ShippingCents == 0 ? Texts.T(lang, "Offerte") : Money(o.ShippingCents, o.Currency, lang))
                 + EmailService.Row(Texts.T(lang, "Total payé"), Money(o.TotalCents, o.Currency, lang)
                     + (o.VatFranchise ? $" ({Texts.T(lang, "TVA non applicable, art. 293 B du CGI")})" : " " + Texts.T(lang, "TTC")))
@@ -238,7 +249,8 @@ namespace Mimiarte.Api.Services.Orders
             var rows = EmailService.Row("Client", $"{o.FullName} — {o.Email}")
                 + string.Concat(o.Items.Select(i => EmailService.Row(
                     $"{i.ArtworkTitle}{(i.Quantity > 1 ? $" × {i.Quantity}" : "")}",
-                    $"{i.FinishLabel} · {i.SizeLabel}{PromoInternal(i, o.Currency)} — {Money(i.LineTotalCents, o.Currency)}")))
+                    $"{i.FinishLabel} · {i.SizeLabel}{PromoInternal(i, o.Currency)}{CodeSuffix(o, i, "fr")} — {Money(i.LineTotalCents, o.Currency)}")))
+                + CodeRow(o, "fr")
                 + EmailService.Row("Total", Money(o.TotalCents, o.Currency))
                 + EmailService.Row("Paiement", o.PaymentMode == PaymentModes.Test ? "Paiement de TEST (simulé)" : "Stripe")
                 + EmailService.RowLink("Admin", $"{urls.Site}/admin/orders/{o.Id}", "Ouvrir la commande");

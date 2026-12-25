@@ -21,12 +21,14 @@ namespace Mimiarte.Domain.Promotions
 
     /// <summary>
     /// Une offre (remise) telle que réglée dans l'admin · Promotions. Mention = texte français (obligatoire) ;
-    /// Mentions = traductions facultatives (« en », « de ») : vide = repli sur le français.
+    /// Mentions = traductions facultatives (en, de, es, it, ar, zh) : vide = repli sur le français.
+    /// BannerTexts = texte du bandeau sous la navbar par langue du site (≤ 140 car., « fr » obligatoire si ShowInBanner).
     /// </summary>
     public sealed record PromoOffer(
         int Id, string Name, string Mention, string Kind, decimal Value, string Target, IReadOnlyList<string> TargetKeys,
         DateTime? StartsAtUtc, DateTime? EndsAtUtc, bool Enabled, bool ShowCountdown, DateTime? ActivatedAtUtc,
-        IReadOnlyDictionary<string, string>? Mentions = null);
+        IReadOnlyDictionary<string, string>? Mentions = null,
+        IReadOnlyDictionary<string, string>? BannerTexts = null, bool ShowInBanner = false);
 
     /// <summary>Ce qu'on sait d'une ligne de prix pour savoir si une offre la vise.</summary>
     public sealed record PromoLine(int ArtworkId, int CollectionId, string Support, string Size);
@@ -65,7 +67,7 @@ namespace Mimiarte.Domain.Promotions
         public const decimal MaxPercent = 90m;
 
         /// <summary>Langues où la mention d'une offre peut être traduite (le français est la mention elle-même).</summary>
-        public static readonly IReadOnlyList<string> MentionLanguages = new[] { "en", "de" };
+        public static readonly IReadOnlyList<string> MentionLanguages = new[] { "en", "de", "es", "it", "ar", "zh" };
 
         /// <summary>Mention à afficher dans une langue : la traduction si elle est saisie, sinon le français.</summary>
         public static string MentionFor(string mention, IReadOnlyDictionary<string, string>? mentions, string? lang)
@@ -92,8 +94,32 @@ namespace Mimiarte.Domain.Promotions
             if (offer.Target != OfferTargets.Site && offer.TargetKeys.Count == 0) return "Choisissez au moins un élément concerné par l’offre.";
             if (offer.StartsAtUtc is { } s && offer.EndsAtUtc is { } e && e <= s) return "La date de fin doit être après la date de début.";
             if (offer.ShowCountdown && offer.EndsAtUtc is null) return "Le compte à rebours demande une date de fin (pas de fausse urgence).";
+            foreach (var (lang, text) in offer.BannerTexts ?? new Dictionary<string, string>())
+            {
+                if (!BannerLanguages.Contains(lang)) return $"Langue du bandeau inconnue : {lang}.";
+                if (text.Length > MaxBannerText) return $"Le texte du bandeau ({lang.ToUpperInvariant()}) dépasse {MaxBannerText} caractères.";
+            }
             return null;
         }
+
+        /// <summary>Longueur maximale du texte du bandeau, par langue.</summary>
+        public const int MaxBannerText = 140;
+
+        /// <summary>Langues du texte du bandeau : celles du site (le français est obligatoire).</summary>
+        public static readonly IReadOnlyList<string> BannerLanguages = new[] { "fr", "en", "de", "es", "it", "ar", "zh" };
+
+        /// <summary>Texte du bandeau dans une langue, sinon le français, sinon null.</summary>
+        public static string? BannerText(PromoOffer offer, string? lang)
+        {
+            var texts = offer.BannerTexts;
+            if (texts is null) return null;
+            if (lang is not null && texts.TryGetValue(lang, out var t) && !string.IsNullOrWhiteSpace(t)) return t;
+            return texts.TryGetValue("fr", out var fr) && !string.IsNullOrWhiteSpace(fr) ? fr : null;
+        }
+
+        /// <summary>Offres du bandeau : actives (dates + interrupteur) et « afficher dans le bandeau » (texte automatique).</summary>
+        public static IReadOnlyList<PromoOffer> BannerOffers(IEnumerable<PromoOffer> offers, DateTime nowUtc)
+            => offers.Where(o => IsActive(o, nowUtc) && o.ShowInBanner).OrderBy(o => o.Id).ToList();
 
         /// <summary>Offre en vigueur à l'instant donné : interrupteur allumé et dans ses dates.</summary>
         public static bool IsActive(PromoOffer offer, DateTime nowUtc)
@@ -158,8 +184,8 @@ namespace Mimiarte.Domain.Promotions
         public static AppliedDiscount? Apply(IEnumerable<PromoOffer> offers, PromoLine line, decimal price, DateTime nowUtc, IEnumerable<PricePoint> history)
         {
             if (Best(offers, line, price, nowUtc) is not { } best) return null;
-            decimal? reference = DiscountStart(best.Offer) is { } start ? ReferencePrice(history, start) : null;
-            if (reference is { } r && r <= best.Price) reference = null;   // aucune « fausse remise » affichée
+            // Prix barré = prix normal du tableau (choix de l'artiste, sans la règle des 30 jours).
+            decimal? reference = price > best.Price ? price : null;
             return new AppliedDiscount(best.Offer.Id, best.Offer.Mention, price, best.Price, reference,
                 best.Offer.EndsAtUtc, best.Offer.ShowCountdown && best.Offer.EndsAtUtc is not null, best.Offer.Name, best.Offer.Mentions);
         }

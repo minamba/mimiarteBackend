@@ -13,6 +13,17 @@ namespace Mimiarte.Domain.Site
         public DateTime? ReopenAt { get; set; }
         public DateTime ChangedAt { get; set; }
         public string? ChangedBy { get; set; }
+        /// <summary>Salle d'attente allumée (forte affluence) : au-delà de WaitingRoomCapacity visiteurs, file d'attente.</summary>
+        public bool WaitingRoomEnabled { get; set; }
+        /// <summary>Nombre de visiteurs acceptés en même temps quand la salle d'attente est allumée (1 à 100 000).</summary>
+        public int WaitingRoomCapacity { get; set; } = WaitingRoomRules.DefaultCapacity;
+    }
+
+    public static class WaitingRoomRules
+    {
+        public const int DefaultCapacity = 300;
+        public const int MinCapacity = 1;
+        public const int MaxCapacity = 100_000;
     }
 
     public static class SiteModes

@@ -605,5 +605,17 @@
   "Nos coups de cœur": "Our favourites",
   "Les œuvres que la galerie Mimiarte aime particulièrement en ce moment : tirages d’art et toiles, encadrés à la commande.": "The artworks the Mimiarte gallery loves most right now: art prints and canvases, framed to order.",
   "Livraison internationale": "International delivery",
-  "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.": "Mimiarte delivery costs and times by country: free within the European Union; outside the EU, any customs duties are payable by the recipient."
+  "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.": "Mimiarte delivery costs and times by country: free within the European Union; outside the EU, any customs duties are payable by the recipient.",
+  "Code promo {code}": "Promo code {code}",
+  "Ce compte a été créé avec Google. Connectez-vous avec Google, ou cliquez sur « Mot de passe oublié » pour créer un mot de passe.": "This account was created with Google. Sign in with Google, or click “Forgot password” to create a password.",
+  "{discount} sur tout le site": "{discount} on the whole site",
+  "{discount} sur toute la collection {collection}": "{discount} on the entire {collection} collection",
+  "{discount} sur les collections {collections}": "{discount} on the {collections} collections",
+  "{discount} sur le tableau « {title} »": "{discount} on the painting “{title}”",
+  "{discount} sur le tableau « {title} » de la collection {collection}": "{discount} on the painting “{title}” from the {collection} collection",
+  "{discount} sur les tableaux {titles}": "{discount} on the paintings {titles}",
+  "{discount} sur une sélection de tableaux": "{discount} on a selection of paintings",
+  "{discount} sur votre première commande avec le code {code}": "{discount} on your first order with code {code}",
+  "{text} (première commande) avec le code {code}": "{text} (first order) with code {code}",
+  "{text} avec le code {code}": "{text} with code {code}"
 }

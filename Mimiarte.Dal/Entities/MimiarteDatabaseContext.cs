@@ -287,6 +287,8 @@ namespace Mimiarte.Dal.Entities
                 entity.Property(e => e.ReopenAt).HasColumnName("reopen_at");
                 entity.Property(e => e.ChangedAt).HasColumnName("changed_at");
                 entity.Property(e => e.ChangedBy).HasMaxLength(200).HasColumnName("changed_by");
+                entity.Property(e => e.WaitingRoomEnabled).HasDefaultValue(false).HasColumnName("waiting_room_enabled");
+                entity.Property(e => e.WaitingRoomCapacity).HasDefaultValue(300).HasColumnName("waiting_room_capacity");
             });
 
             modelBuilder.Entity<FiscalProfile>(entity =>
@@ -453,6 +455,11 @@ namespace Mimiarte.Dal.Entities
                 entity.Property(e => e.LastSyncAt).HasColumnName("last_sync_at");
                 entity.Property(e => e.InternalNote).HasMaxLength(2000).HasColumnName("internal_note");
                 entity.Property(e => e.Attention).HasMaxLength(1000).HasColumnName("attention");
+                // Code promo (migration AddPromoCodes : colonnes NULLABLES ; email_key rattrapé pour les commandes existantes).
+                entity.Property(e => e.PromoCodeId).HasColumnName("promo_code_id");
+                entity.Property(e => e.PromoCode).HasMaxLength(30).HasColumnName("promo_code");
+                entity.Property(e => e.PromoCodeDiscountCents).HasColumnName("promo_code_discount_cents");
+                entity.Property(e => e.EmailKey).HasMaxLength(256).HasColumnName("email_key");
 
                 entity.HasIndex(e => e.Number).IsUnique();
                 entity.HasIndex(e => e.TrackingToken).IsUnique();
@@ -462,6 +469,8 @@ namespace Mimiarte.Dal.Entities
                 entity.HasIndex(e => e.UserId);
                 entity.HasIndex(e => e.Email);
                 entity.HasIndex(e => new { e.Status, e.CreatedAt });
+                entity.HasIndex(e => e.EmailKey).HasDatabaseName("ix_orders_email_key");
+                entity.HasIndex(e => e.PromoCodeId).HasDatabaseName("ix_orders_promo_code_id");
 
                 // Un client supprimé ne supprime pas ses commandes (obligation comptable).
                 entity.HasOne(e => e.Customer)
@@ -497,6 +506,7 @@ namespace Mimiarte.Dal.Entities
                 entity.Property(e => e.PromoName).HasMaxLength(120).HasColumnName("promo_name");
                 entity.Property(e => e.PromoMention).HasMaxLength(60).HasColumnName("promo_mention");
                 entity.Property(e => e.PromoDiscountCents).HasColumnName("promo_discount_cents");
+                entity.Property(e => e.CodeDiscountCents).HasColumnName("code_discount_cents");   // AddPromoCodes, NULLABLE
 
                 entity.HasIndex(e => e.OrderId);
                 entity.HasIndex(e => e.ArtworkId);

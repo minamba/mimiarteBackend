@@ -605,5 +605,17 @@
   "Nos coups de cœur": "Nuestros flechazos",
   "Les œuvres que la galerie Mimiarte aime particulièrement en ce moment : tirages d’art et toiles, encadrés à la commande.": "Las obras que la galería Mimiarte prefiere en este momento: impresiones artísticas y lienzos, enmarcados bajo pedido.",
   "Livraison internationale": "Envíos internacionales",
-  "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.": "Gastos y plazos de envío de Mimiarte por país: gratis en la Unión Europea; fuera de la UE, los posibles derechos de aduana corren a cargo del destinatario."
+  "Frais et délais de livraison de Mimiarte par pays : offerte dans l’Union européenne ; hors UE, droits de douane éventuels à la charge du destinataire.": "Gastos y plazos de envío de Mimiarte por país: gratis en la Unión Europea; fuera de la UE, los posibles derechos de aduana corren a cargo del destinatario.",
+  "Code promo {code}": "Código promocional {code}",
+  "Ce compte a été créé avec Google. Connectez-vous avec Google, ou cliquez sur « Mot de passe oublié » pour créer un mot de passe.": "Esta cuenta se creó con Google. Inicia sesión con Google o haz clic en «¿Olvidaste tu contraseña?» para crear una contraseña.",
+  "{discount} sur tout le site": "{discount} en toda la web",
+  "{discount} sur toute la collection {collection}": "{discount} en toda la colección {collection}",
+  "{discount} sur les collections {collections}": "{discount} en las colecciones {collections}",
+  "{discount} sur le tableau « {title} »": "{discount} en el cuadro «{title}»",
+  "{discount} sur le tableau « {title} » de la collection {collection}": "{discount} en el cuadro «{title}» de la colección {collection}",
+  "{discount} sur les tableaux {titles}": "{discount} en los cuadros {titles}",
+  "{discount} sur une sélection de tableaux": "{discount} en una selección de cuadros",
+  "{discount} sur votre première commande avec le code {code}": "{discount} en tu primer pedido con el código {code}",
+  "{text} (première commande) avec le code {code}": "{text} (primer pedido) con el código {code}",
+  "{text} avec le code {code}": "{text} con el código {code}"
 }

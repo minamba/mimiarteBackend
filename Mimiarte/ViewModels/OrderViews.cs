@@ -36,6 +36,8 @@ namespace Mimiarte.Api.ViewModels
                 discountUnit = Eur(i.PromoDiscountCents ?? 0),
                 originalUnitPrice = Eur(i.UnitPriceCents + (i.PromoDiscountCents ?? 0)),
             },
+            // Remise du code promo sur UN exemplaire (unitPrice l'inclut déjà) ; null = aucune.
+            codeDiscountUnit = i.CodeDiscountCents is > 0 ? Eur(i.CodeDiscountCents.Value) : (decimal?)null,
         }).ToList();
 
         /// <summary>Adresse de livraison copiée dans la commande (destinataire, société).</summary>
@@ -91,6 +93,9 @@ namespace Mimiarte.Api.ViewModels
             firstName = o.FirstName,
             tracking = Tracking(o),
             items = Items(o),
+            // Code promo de la commande (« Code promo BIENVENUE10 : −12,50 € ») ; null = aucun.
+            promoCode = o.PromoCode,
+            promoCodeDiscount = o.PromoCodeDiscountCents is > 0 ? Eur(o.PromoCodeDiscountCents.Value) : (decimal?)null,
             subtotal = Eur(o.SubtotalCents),
             shipping = Eur(o.ShippingCents),
             total = Eur(o.TotalCents),
@@ -172,6 +177,9 @@ namespace Mimiarte.Api.ViewModels
             address = ShippingAddress(o),
             billingAddress = BillingAddress(o),
             items = Items(o),
+            // Code promo de la commande (« Code promo BIENVENUE10 : −12,50 € ») ; null = aucun.
+            promoCode = o.PromoCode,
+            promoCodeDiscount = o.PromoCodeDiscountCents is > 0 ? Eur(o.PromoCodeDiscountCents.Value) : (decimal?)null,
             estimatedCost = Eur(o.Items.Sum(i => i.EstimatedCostCents * i.Quantity)),
             subtotal = Eur(o.SubtotalCents),
             shipping = Eur(o.ShippingCents),

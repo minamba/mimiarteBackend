@@ -1835,6 +1835,11 @@ namespace Mimiarte.Dal.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("email");
 
+                    b.Property<string>("EmailKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("email_key");
+
                     b.Property<string>("FirstName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1896,6 +1901,19 @@ namespace Mimiarte.Dal.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("postal_code");
+
+                    b.Property<string>("PromoCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("promo_code");
+
+                    b.Property<long?>("PromoCodeDiscountCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("promo_code_discount_cents");
+
+                    b.Property<int?>("PromoCodeId")
+                        .HasColumnType("integer")
+                        .HasColumnName("promo_code_id");
 
                     b.Property<string>("Provider")
                         .HasMaxLength(40)
@@ -2002,8 +2020,14 @@ namespace Mimiarte.Dal.Migrations
 
                     b.HasIndex("Email");
 
+                    b.HasIndex("EmailKey")
+                        .HasDatabaseName("ix_orders_email_key");
+
                     b.HasIndex("Number")
                         .IsUnique();
+
+                    b.HasIndex("PromoCodeId")
+                        .HasDatabaseName("ix_orders_promo_code_id");
 
                     b.HasIndex("StripeSessionId");
 
@@ -2089,6 +2113,10 @@ namespace Mimiarte.Dal.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .HasColumnName("artwork_title");
+
+                    b.Property<long?>("CodeDiscountCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("code_discount_cents");
 
                     b.Property<string>("CollectionName")
                         .HasMaxLength(120)
@@ -2363,6 +2391,210 @@ namespace Mimiarte.Dal.Migrations
                     b.ToTable("print_costs", (string)null);
                 });
 
+            modelBuilder.Entity("Mimiarte.Dal.Entities.PromoCodeRedemptionRow", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AddressKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("address_key");
+
+                    b.Property<string>("CardFingerprint")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("card_fingerprint");
+
+                    b.Property<int>("CodeId")
+                        .HasColumnType("integer")
+                        .HasColumnName("code_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<int?>("CustomerId")
+                        .HasColumnType("integer")
+                        .HasColumnName("customer_id");
+
+                    b.Property<long>("DiscountCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("discount_cents");
+
+                    b.Property<string>("EmailKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("email_key");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<bool>("Flagged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("flagged");
+
+                    b.Property<int>("OrderId")
+                        .HasColumnType("integer")
+                        .HasColumnName("order_id");
+
+                    b.Property<string>("OrderNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("order_number");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UsedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at_utc");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AddressKey")
+                        .HasDatabaseName("ix_promo_code_redemptions_address_key");
+
+                    b.HasIndex("EmailKey")
+                        .HasDatabaseName("ix_promo_code_redemptions_email_key");
+
+                    b.HasIndex("OrderId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_promo_code_redemptions_order_live")
+                        .HasFilter("status <> 'released'");
+
+                    b.HasIndex("CodeId", "Status")
+                        .HasDatabaseName("ix_promo_code_redemptions_code_status");
+
+                    b.ToTable("promo_code_redemptions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_promo_code_redemptions_status", "status IN ('reserved', 'used', 'released')");
+                        });
+                });
+
+            modelBuilder.Entity("Mimiarte.Dal.Entities.PromoCodeRow", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BannerLangs")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasDefaultValue("")
+                        .HasColumnName("banner_langs");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<DateTime?>("EndsAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at_utc");
+
+                    b.Property<bool>("FirstOrderOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("first_order_only");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
+                    b.Property<int?>("MaxUses")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_uses");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("scope");
+
+                    b.Property<bool>("ShowInBanner")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("show_in_banner");
+
+                    b.Property<bool>("Stackable")
+                        .HasColumnType("boolean")
+                        .HasColumnName("stackable");
+
+                    b.Property<DateTime?>("StartsAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("starts_at_utc");
+
+                    b.Property<string>("TargetKeysJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("target_keys_json")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("value");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_promo_codes_code");
+
+                    b.ToTable("promo_codes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_promo_codes_code", "code ~ '^[A-Z0-9_-]{3,30}$'");
+
+                            t.HasCheckConstraint("ck_promo_codes_kind", "kind IN ('percent', 'amount')");
+
+                            t.HasCheckConstraint("ck_promo_codes_max_uses", "max_uses IS NULL OR max_uses >= 1");
+
+                            t.HasCheckConstraint("ck_promo_codes_scope", "scope IN ('site', 'collections', 'artworks', 'customers')");
+
+                            t.HasCheckConstraint("ck_promo_codes_value", "value > 0 AND (kind <> 'percent' OR value <= 90)");
+                        });
+                });
+
             modelBuilder.Entity("Mimiarte.Dal.Entities.PromoEventRow", b =>
                 {
                     b.Property<long>("Id")
@@ -2423,6 +2655,13 @@ namespace Mimiarte.Dal.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("activated_at_utc");
 
+                    b.Property<string>("BannerTextsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("banner_texts_json")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
@@ -2463,6 +2702,12 @@ namespace Mimiarte.Dal.Migrations
                     b.Property<bool>("ShowCountdown")
                         .HasColumnType("boolean")
                         .HasColumnName("show_countdown");
+
+                    b.Property<bool>("ShowInBanner")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("show_in_banner");
 
                     b.Property<DateTime?>("StartsAtUtc")
                         .HasColumnType("timestamp with time zone")
@@ -2945,6 +3190,18 @@ namespace Mimiarte.Dal.Migrations
                     b.Property<DateTime?>("ReopenAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reopen_at");
+
+                    b.Property<int>("WaitingRoomCapacity")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(300)
+                        .HasColumnName("waiting_room_capacity");
+
+                    b.Property<bool>("WaitingRoomEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("waiting_room_enabled");
 
                     b.HasKey("Id");
 
@@ -3693,6 +3950,23 @@ namespace Mimiarte.Dal.Migrations
                         .HasConstraintName("fk_order_items_order");
 
                     b.Navigation("Order");
+                });
+
+            modelBuilder.Entity("Mimiarte.Dal.Entities.PromoCodeRedemptionRow", b =>
+                {
+                    b.HasOne("Mimiarte.Dal.Entities.PromoCodeRow", null)
+                        .WithMany()
+                        .HasForeignKey("CodeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_promo_code_redemptions_code");
+
+                    b.HasOne("Mimiarte.Dal.Entities.Order", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_promo_code_redemptions_order");
                 });
 
             modelBuilder.Entity("Mimiarte.Dal.Entities.Review", b =>

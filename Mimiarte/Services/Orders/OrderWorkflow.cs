@@ -38,6 +38,7 @@ namespace Mimiarte.Api.Services.Orders
         private readonly Mimiarte.Api.Services.Translations.TranslationService? _translations;
         private readonly ISignedPrintFileStore? _signedFiles;
         private readonly IPrintFileStorage? _printFiles;
+        private readonly Mimiarte.Domain.Promotions.IPromoCodeStore? _promoCodes;
 
         /// <summary>Code renvoyé quand l'envoi attend un fichier signé (manquant ou altéré).</summary>
         public const string SignedFileCode = "FICHIER_SIGNE";
@@ -52,8 +53,10 @@ namespace Mimiarte.Api.Services.Orders
             IOptionsMonitor<Mimiarte.Api.Services.Tracking.TrackingOptions>? trackingOptions = null,
             Mimiarte.Api.Services.Translations.TranslationService? translations = null,
             ISignedPrintFileStore? signedFiles = null,
-            IPrintFileStorage? printFiles = null)
+            IPrintFileStorage? printFiles = null,
+            Mimiarte.Domain.Promotions.IPromoCodeStore? promoCodes = null)
         {
+            _promoCodes = promoCodes;   // codes promo : utilisation au paiement, libération à l'abandon (facultatif pour les tests)
             _printFiles = printFiles;   // HD actuel : son sha256 doit être la source des fichiers signés (sans lui : rien ne part)
             _signedFiles = signedFiles;   // sans magasin : aucun fichier signé, donc rien ne part (jamais de repli sur le HD)
             _translations = translations;   // titres des œuvres dans la langue de la commande (facultatif pour les tests)
@@ -128,6 +131,7 @@ namespace Mimiarte.Api.Services.Orders
                 (fresh.PaymentMode == PaymentModes.Test ? "Paiement de test validé (simulation, aucun débit)." : "Paiement validé par Stripe.") + (note != null ? $" {note}" : ""),
                 author);
             await ApplyOffersConsentAsync(fresh, author);
+            var promoFlag = await MarkPromoCodeUsedAsync(fresh, paymentIntentId ?? fresh.StripePaymentIntentId, author);
             await _orders.UpdateAsync(fresh);
             _logger.LogInformation("Commande {Number} payée ({Total} centimes).", fresh.Number, fresh.TotalCents);
 
@@ -136,7 +140,24 @@ namespace Mimiarte.Api.Services.Orders
             await SendAsync(fresh, OrderEmails.NewOrderInternal(fresh, _urls), null, "notification à l’équipe", logFailure: false);
 
             await SubmitAsync(fresh, OrderAuthors.System);
+            if (promoFlag != null) await FlagAsync(fresh, promoFlag);
             return true;
+        }
+
+        /// <summary>
+        /// Signalement posé APRÈS l'envoi au fabricant (un envoi réussi remet le point d'attention à zéro) : il reste dans
+        /// « À traiter » et part vers Telegram « Alerts » (NotifyingOrderRepository) à l'enregistrement.
+        /// </summary>
+        private async Task FlagAsync(Order order, string text)
+        {
+            try
+            {
+                var latest = await _orders.GetByIdAsync(order.Id) ?? order;
+                if (latest.Attention?.Contains(text, StringComparison.Ordinal) == true) return;
+                latest.Attention = string.IsNullOrWhiteSpace(latest.Attention) ? text : $"{latest.Attention} {text}";
+                await _orders.UpdateAsync(latest);
+            }
+            catch (Exception ex) { _logger.LogError(ex, "Signalement de la commande {Number} non enregistré : {Text}", order.Number, text); }
         }
 
         /// <summary>
@@ -168,6 +189,7 @@ namespace Mimiarte.Api.Services.Orders
                         order.Status = OrderStatuses.Cancelled;
                         order.CancelledAt = DateTime.UtcNow;
                         Log(order, OrderStatuses.Cancelled, "Paiement non finalisé (session Stripe expirée ou refusée).", OrderAuthors.Stripe);
+                        await ReleasePromoCodeAsync(order, n.Type == "checkout.session.expired" ? "session Stripe expirée" : "paiement refusé");
                         await _orders.UpdateAsync(order);
                         outcome = "commande abandonnée";
                     }
@@ -201,6 +223,64 @@ namespace Mimiarte.Api.Services.Orders
             if (state is { Paid: true })
                 await ConfirmPaymentAsync(order, state.PaymentIntentId, OrderAuthors.Stripe, "(constaté à la relecture de la session)");
             return await _orders.GetByIdAsync(order.Id) ?? order;
+        }
+
+        // ================================================================== codes promo
+
+        /// <summary>
+        /// Paiement confirmé : l'utilisation du code passe à « used » avec l'empreinte de la carte (lue chez Stripe). Si cette
+        /// carte a déjà servi pour CE code sur une autre commande payée, la commande est SIGNALÉE (journal ici, point d'attention
+        /// et alerte Telegram « Alerts » après l'envoi au fabricant) ; pas de remboursement automatique. Erreur journalisée, jamais bloquante.
+        /// </summary>
+        /// <returns>Texte du signalement à poser sur la commande (carte déjà utilisée pour ce code), ou null.</returns>
+        private async Task<string?> MarkPromoCodeUsedAsync(Order order, string? paymentIntentId, string author)
+        {
+            if (_promoCodes == null || order.PromoCodeId == null) return null;
+            string? fingerprint = null;
+            if (!string.IsNullOrEmpty(paymentIntentId) && order.PaymentMode == PaymentModes.Stripe && _payments.IsConfigured)
+            {
+                try { fingerprint = await _payments.GetCardFingerprintAsync(paymentIntentId); }
+                catch (Exception ex) { _logger.LogWarning(ex, "Empreinte de carte illisible pour {Number} (code promo {Code}).", order.Number, order.PromoCode); }
+            }
+            try
+            {
+                var redemption = await _promoCodes.MarkUsedAsync(order.Id, fingerprint, DateTime.UtcNow);
+                if (redemption == null)
+                {
+                    _logger.LogWarning("Commande {Number} payée avec le code {Code} sans réservation enregistrée.", order.Number, order.PromoCode);
+                    return null;
+                }
+                Log(order, null, $"Code promo {order.PromoCode} utilisé{(fingerprint == null ? " (empreinte de carte inconnue)" : "")}.", author);
+                if (redemption.Flagged)
+                {
+                    var text = $"Code promo {order.PromoCode} : cette carte a déjà servi pour ce code sur une autre commande payée (une fois par personne). Vérifiez la commande ; aucun remboursement automatique.";
+                    Log(order, null, text, OrderAuthors.System);
+                    return text;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Utilisation du code promo {Code} de {Number} non enregistrée.", order.PromoCode, order.Number);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Session expirée, paiement refusé ou abandonné, commande annulée : l'utilisation du code est libérée (le client peut
+        /// le réutiliser). À appeler AVANT l'enregistrement de la commande (la ligne du journal en fait partie). Jamais bloquant.
+        /// </summary>
+        public async Task ReleasePromoCodeAsync(Order order, string why)
+        {
+            if (_promoCodes == null || order.PromoCodeId == null) return;
+            try
+            {
+                if (await _promoCodes.ReleaseAsync(order.Id))
+                    Log(order, null, $"Code promo {order.PromoCode} libéré ({why}).", OrderAuthors.System);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Code promo {Code} de {Number} non libéré.", order.PromoCode, order.Number);
+            }
         }
 
         // ================================================================== fabrication
@@ -427,6 +507,7 @@ namespace Mimiarte.Api.Services.Orders
                 order.CancelledAt ??= DateTime.UtcNow;
                 order.Attention = "Annulée par le fabricant : vérifiez avec lui et remboursez le client si besoin.";
                 Log(order, OrderStatuses.Cancelled, order.Attention, author);
+                await ReleasePromoCodeAsync(order, "commande annulée par le fabricant");
                 changed = true;
             }
             else if (OrderStatuses.Rank(target) > OrderStatuses.Rank(order.Status)
@@ -719,6 +800,7 @@ namespace Mimiarte.Api.Services.Orders
                 if (order.PaidAt != null) attention.Add("Commande payée mais NON remboursée.");
             }
             order.CancelledAt ??= now;
+            await ReleasePromoCodeAsync(order, refunded ? "commande remboursée" : "commande annulée");
 
             if (order.ProviderOrderId != null && order.Provider != ManualFulfillmentProvider.ProviderName && order.DeliveredAt == null)
                 attention.Add($"Annulez aussi la commande chez le fabricant ({order.Provider}, référence {order.ProviderOrderId}) : elle ne l’est pas automatiquement.");

@@ -64,7 +64,7 @@ namespace Mimiarte.Api.Services.Translations
             };
 
             var prompt = new StringBuilder();
-            prompt.AppendLine($"Traduis ce contenu ({(source.Kind == ContentKinds.Artwork ? "une œuvre" : "une collection d'œuvres")}) du français vers : "
+            prompt.AppendLine($"Traduis ce contenu ({(source.Kind == ContentKinds.Artwork ? "une œuvre" : source.Kind == "promotion" ? "un badge promotionnel très court affiché près du prix, 60 caractères au plus" : "une collection d'œuvres")}) du français vers : "
                 + string.Join(", ", languages.Select(l => $"{l} ({SiteLanguages.Names[l]})")) + ".");
             prompt.AppendLine("Renvoie, pour chaque code de langue, les mêmes champs traduits.");
             prompt.AppendLine();

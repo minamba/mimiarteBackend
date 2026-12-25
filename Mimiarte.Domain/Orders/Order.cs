@@ -104,6 +104,15 @@
         /// </summary>
         public string? Attention { get; set; }
 
+        // Code promo (Admin · Codes promo, migration AddPromoCodes) ; null = aucun code.
+        public int? PromoCodeId { get; set; }
+        /// <summary>Texte du code tel qu'appliqué (MAJUSCULES), gardé même si le code est supprimé ensuite.</summary>
+        public string? PromoCode { get; set; }
+        /// <summary>Remise totale du code, en centimes (les prix unitaires des lignes sont déjà remisés).</summary>
+        public long? PromoCodeDiscountCents { get; set; }
+        /// <summary>E-mail normalisé (PromoIdentity.EmailKey) : « une fois par personne », « première commande ».</summary>
+        public string? EmailKey { get; set; }
+
         public List<OrderItem> Items { get; set; } = new();
         public List<OrderEvent> Events { get; set; } = new();
 
@@ -154,6 +163,9 @@
         public string? PromoMention { get; set; }
         /// <summary>Remise d'UN exemplaire, en centimes (prix avant remise = UnitPriceCents + PromoDiscountCents).</summary>
         public long? PromoDiscountCents { get; set; }
+
+        /// <summary>Remise du code promo sur UN exemplaire, en centimes (déjà retirée de UnitPriceCents) ; null = aucune.</summary>
+        public long? CodeDiscountCents { get; set; }
 
         public long LineTotalCents => UnitPriceCents * Quantity;
     }
