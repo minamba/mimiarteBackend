@@ -56,8 +56,10 @@ namespace Mimiarte.Api.Services.Orders
             Mimiarte.Api.Services.Translations.TranslationService? translations = null,
             ISignedPrintFileStore? signedFiles = null,
             IPrintFileStorage? printFiles = null,
-            Mimiarte.Domain.Promotions.IPromoCodeStore? promoCodes = null)
+            Mimiarte.Domain.Promotions.IPromoCodeStore? promoCodes = null,
+            Mimiarte.Domain.Repositories.IEmailRepository? emailLog = null)
         {
+            _emailLog = emailLog;   // historique des e-mails (Admin › E-mails › Historique) ; facultatif pour les tests
             _promoCodes = promoCodes;   // codes promo : utilisation au paiement, libération à l'abandon (facultatif pour les tests)
             _printFiles = printFiles;   // HD actuel : son sha256 doit être la source des fichiers signés (sans lui : rien ne part)
             _signedFiles = signedFiles;   // sans magasin : aucun fichier signé, donc rien ne part (jamais de repli sur le HD)
@@ -93,9 +95,10 @@ namespace Mimiarte.Api.Services.Orders
             Mimiarte.Api.Services.Translations.TranslationService? translations = null,
             ISignedPrintFileStore? signedFiles = null,
             IPrintFileStorage? printFiles = null,
-            Mimiarte.Domain.Promotions.IPromoCodeStore? promoCodes = null)
+            Mimiarte.Domain.Promotions.IPromoCodeStore? promoCodes = null,
+            Mimiarte.Domain.Repositories.IEmailRepository? emailLog = null)
             : this(orders, providers, links, artworks, email, payments, gate, urls, options, logger, recipients, customers, orderTemplates,
-                tracking, trackingOptions, translations, signedFiles, printFiles, promoCodes)
+                tracking, trackingOptions, translations, signedFiles, printFiles, promoCodes, emailLog)
         {
             _metaCapi = metaCapi;
         }
@@ -983,6 +986,8 @@ namespace Mimiarte.Api.Services.Orders
         };
 
         /// <summary>Un e-mail qui échoue ne bloque jamais la commande : l'échec est noté au journal.</summary>
+        private readonly Mimiarte.Domain.Repositories.IEmailRepository? _emailLog;
+
         private async Task SendAsync(Order order, (string Subject, string Html) mail, string? to, string what, bool logFailure = true, string? template = null)
         {
             if (to != null && _recipients != null && await _recipients.IsBlockedAsync(to, order.UserId))
@@ -997,7 +1002,13 @@ namespace Mimiarte.Api.Services.Orders
                 var custom = template != null && to != null && _orderTemplates != null
                     ? await _orderTemplates.TrySendAsync(order, template)
                     : (Used: false, Error: (string?)null);
-                if (!custom.Used) await _email.SendEmailAsync(mail.Subject, mail.Html, to);
+                if (!custom.Used)
+                {
+                    string? sendError = null;
+                    try { await _email.SendEmailAsync(mail.Subject, mail.Html, to); }
+                    catch (Exception ex) { sendError = ex.Message; throw; }
+                    finally { if (to != null) await RecordEmailAsync(order, mail, to, what, sendError); }
+                }
                 else if (custom.Error != null) throw new InvalidOperationException(custom.Error);
                 if (to != null) Log(order, null, $"E-mail de {what} envoyé à {to}{(custom.Used ? " (texte modifié dans Admin › E-mails)" : "")}.", OrderAuthors.System);
             }
@@ -1011,6 +1022,16 @@ namespace Mimiarte.Api.Services.Orders
                 try { await _orders.UpdateAsync(order); }
                 catch (Exception ex) { _logger.LogWarning(ex, "Journal de la commande {Number} non enregistré.", order.Number); }
             }
+        }
+
+        /// <summary>E-mail d'origine d'une commande inscrit à l'historique des e-mails (Envoyé / Échec), comme les autres envois.</summary>
+        private async Task RecordEmailAsync(Order order, (string Subject, string Html) mail, string to, string what, string? error)
+        {
+            if (_emailLog == null) return;
+            var outgoing = new Mimiarte.Api.Services.Emails.OutgoingEmail(to, null,
+                new Mimiarte.Emails.ComposedEmail(mail.Subject, mail.Html, string.Empty, Array.Empty<Mimiarte.Emails.EmailInlineImage>()));
+            await Mimiarte.Api.Services.Emails.EmailHistory.TryAddAsync(_emailLog, _logger, outgoing,
+                new Mimiarte.Api.Services.Emails.MailLog(Mimiarte.Domain.Emails.EmailKinds.Order, order.CustomerId, $"Automatique · {what}"), error, CancellationToken.None);
         }
 
         public static void Log(Order order, string? status, string message, string author)
