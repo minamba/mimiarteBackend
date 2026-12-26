@@ -218,8 +218,8 @@ namespace Mimiarte.Domain.Promotions
     /// </summary>
     public static class PromoCodeRules
     {
-        public const decimal MaxPercent = 90m;
-        public const long MinUnitPriceCents = 100;   // prix unitaire jamais sous 1,00 €
+        public const decimal MaxPercent = 100m;      // 100 % = tableau offert (choix de Min's, 26/12/2026)
+        public const long MinUnitPriceCents = 0;     // un code peut rendre un tableau gratuit
         public const int MaxTargets = 500;
         private static readonly Regex CodePattern = new("^[A-Z0-9_-]{3,30}$", RegexOptions.Compiled);
 
@@ -294,7 +294,7 @@ namespace Mimiarte.Domain.Promotions
         ///   avant promotion, et le code ne remplace la promotion que s'il remise davantage (sinon la ligne est inchangée) ;
         /// - amount : montant réparti au prorata des lignes concernées (base × quantité), en centimes entiers par exemplaire,
         ///   arrondi vers le bas ; même règle de remplacement de la promotion si non cumulable ;
-        /// - prix unitaire jamais sous 1,00 €.
+        /// - prix unitaire jamais négatif (0 € = tableau offert).
         /// </summary>
         public static IReadOnlyList<PromoCodeLineResult> Compute(PromoCode c, IReadOnlyList<PromoCodeLine> lines)
         {
@@ -323,7 +323,7 @@ namespace Mimiarte.Domain.Promotions
                 var l = lines[i];
                 if (!concerned[i] || raw[i] <= 0) { result.Add(PromoCodeLineResult.Untouched(l)); continue; }
                 var b = Base(l);
-                var discount = Math.Min(raw[i], b - MinUnitPriceCents);   // plancher 1 €
+                var discount = Math.Min(raw[i], b - MinUnitPriceCents);   // jamais sous 0 €
                 var promo = l.PromoDiscountCents ?? 0;
                 if (discount <= 0) { result.Add(PromoCodeLineResult.Untouched(l)); continue; }
                 if (c.Stackable || promo <= 0)

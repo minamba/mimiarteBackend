@@ -225,7 +225,7 @@ namespace Mimiarte.Api.Tests.Pricing
 
         [Theory]
         [InlineData(DiscountKinds.Percent, 90, 3290)]    // 329 € − 90 %
-        [InlineData(DiscountKinds.Amount, 5000, 100)]    // remise plus forte que le prix : jamais sous 1 € par exemplaire
+        [InlineData(DiscountKinds.Amount, 5000, 0)]      // remise plus forte que le prix : tableau offert, jamais négatif
         public async Task Code_promo_sous_le_plancher_de_marge_devis_200_et_commande_au_prix_promo(string kind, int value, long expectedCents)
         {
             var bench = new Bench();
@@ -253,8 +253,15 @@ namespace Mimiarte.Api.Tests.Pricing
             var order = Order("70x70");
             order.PromoCode = "ESSAI74";
             Assert.IsType<OkObjectResult>(await controller.Create(order));
-            Assert.Equal(expectedCents, sent!.Items.Single().UnitPriceCents);
-            Assert.Equal(expectedCents, kit.Store.Values.Single().SubtotalCents);
+            var stored = kit.Store.Values.Single();
+            Assert.Equal(expectedCents, stored.SubtotalCents);
+            if (stored.TotalCents == 0)
+            {
+                // Commande gratuite (tableau offert, livraison offerte) : validée sans page de paiement Stripe.
+                Assert.Null(sent);
+                Assert.NotNull(stored.PaidAt);
+            }
+            else Assert.Equal(expectedCents, sent!.Items.Single().UnitPriceCents);
         }
 
         // ------------------------------------------------------------------ hors grille : plancher de marge

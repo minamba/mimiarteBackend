@@ -138,7 +138,7 @@ namespace Mimiarte.Api.Services.Orders
         /// Paiement validé. Idempotent : si la commande n'est plus « en attente de paiement », rien n'est refait
         /// (ni e-mail, ni second envoi au fabricant). Renvoie true si le paiement vient d'être enregistré.
         /// </summary>
-        public async Task<bool> ConfirmPaymentAsync(Order order, string? paymentIntentId, string author, string? note = null)
+        public async Task<bool> ConfirmPaymentAsync(Order order, string? paymentIntentId, string author, string? note = null, bool free = false)
         {
             var now = DateTime.UtcNow;
             if (!await _orders.TryMarkPaidAsync(order.Id, paymentIntentId, now))
@@ -151,7 +151,8 @@ namespace Mimiarte.Api.Services.Orders
             fresh.Status = OrderStatuses.Confirmed;
             fresh.PaidAt ??= now;
             Log(fresh, OrderStatuses.Confirmed,
-                (fresh.PaymentMode == PaymentModes.Test ? "Paiement de test validé (simulation, aucun débit)." : "Paiement validé par Stripe.") + (note != null ? $" {note}" : ""),
+                (free ? "Commande gratuite (rien à payer) : validée sans paiement."
+                    : fresh.PaymentMode == PaymentModes.Test ? "Paiement de test validé (simulation, aucun débit)." : "Paiement validé par Stripe.") + (note != null ? $" {note}" : ""),
                 author);
             await ApplyOffersConsentAsync(fresh, author);
             var promoFlag = await MarkPromoCodeUsedAsync(fresh, paymentIntentId ?? fresh.StripePaymentIntentId, author);

@@ -184,14 +184,15 @@ namespace Mimiarte.Api.Tests.Promotions
         }
 
         [Fact]
-        public void Prix_unitaire_jamais_sous_un_euro()
+        public void Prix_unitaire_jamais_negatif_100_pourcent_tableau_offert()
         {
             var r = PromoCodeRules.Compute(Code(DiscountKinds.Amount, 50m), new[] { Line(2000) }).Single();
-            Assert.Equal(1900, r.CodeDiscountCents);
-            Assert.Equal(100, r.UnitPriceCents);
-            var p = PromoCodeRules.Compute(Code(value: 90m), new[] { Line(150) }).Single();
-            Assert.Equal(100, p.UnitPriceCents);   // 90 % de 1,50 € = 1,35 € → plafonné à 0,50 €
-            Assert.Equal(PromoCodeErrors.NotApplicable, PromoCodeRules.Evaluate(Code(), Facts(), new[] { Line(100) }, Now).ErrorCode);
+            Assert.Equal(2000, r.CodeDiscountCents);   // remise plus forte que le prix : tableau à 0 €, jamais négatif
+            Assert.Equal(0, r.UnitPriceCents);
+            var p = PromoCodeRules.Compute(Code(value: 100m), new[] { Line(15000) }).Single();
+            Assert.Equal(0, p.UnitPriceCents);
+            Assert.Null(PromoCodeRules.Validate(Code(value: 100m)));
+            Assert.NotNull(PromoCodeRules.Validate(Code(value: 101m)));
         }
 
         // ================================================================== admin
@@ -216,7 +217,7 @@ namespace Mimiarte.Api.Tests.Promotions
             Assert.Null(PromoCodeRules.Validate(c));
             Assert.NotNull(PromoCodeRules.Validate(c with { Code = "AB" }));
             Assert.NotNull(PromoCodeRules.Validate(c with { Code = "BIENVENUE 10" }));
-            Assert.NotNull(PromoCodeRules.Validate(c with { Value = 91m }));
+            Assert.NotNull(PromoCodeRules.Validate(c with { Value = 101m }));
             Assert.NotNull(PromoCodeRules.Validate(c with { TargetKeys = new[] { "abc" } }));
             Assert.NotNull(PromoCodeRules.Validate(c with { MaxUses = 0 }));
             Assert.NotNull(PromoCodeRules.Validate(c with { StartsAtUtc = Now, EndsAtUtc = Now }));

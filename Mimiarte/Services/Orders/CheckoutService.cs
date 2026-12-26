@@ -33,6 +33,8 @@ namespace Mimiarte.Api.Services.Orders
         private readonly IPaymentGateway _payments;
         private readonly IPaymentGate _gate;
         private readonly OrderWorkflow _workflow;
+        /// <summary>Plus petit paiement accepté par Stripe en euros.</summary>
+        public const long StripeMinimumCents = 50;
         private readonly SiteUrls _urls;
         private readonly IOptionsSnapshot<OrderOptions> _options;
         private readonly IWebHostEnvironment _env;
@@ -442,6 +444,24 @@ namespace Mimiarte.Api.Services.Orders
             {
                 var url = $"{siteRoot}/commande/paiement-test?commande={order.Number}&jeton={order.TrackingToken}";
                 return OperationResult<CheckoutResult>.Ok(new CheckoutResult(order.Number, order.TrackingToken, url, ModeTest));
+            }
+
+            // Commande gratuite (code promo à 100 %, livraison offerte) : rien à payer, validée tout de suite sans Stripe
+            // (e-mails et envoi au fabricant comme après un paiement).
+            if (order.TotalCents == 0)
+            {
+                await _workflow.ConfirmPaymentAsync(order, null, OrderAuthors.System, free: true);
+                return OperationResult<CheckoutResult>.Ok(new CheckoutResult(order.Number, order.TrackingToken, thanks, ModeStripe));
+            }
+            // Stripe refuse un paiement sous 0,50 €.
+            if (order.TotalCents < StripeMinimumCents)
+            {
+                order.Status = OrderStatuses.Cancelled;
+                order.CancelledAt = DateTime.UtcNow;
+                OrderWorkflow.Log(order, OrderStatuses.Cancelled, "Total sous le minimum de paiement Stripe (0,50 €) : commande abandonnée avant paiement.", OrderAuthors.System);
+                await _workflow.ReleasePromoCodeAsync(order, "total sous le minimum de paiement");
+                await _orders.UpdateAsync(order);
+                return OperationResult<CheckoutResult>.Invalid("Le montant à payer est trop faible pour un paiement en ligne (0,50 € minimum).");
             }
 
             try
