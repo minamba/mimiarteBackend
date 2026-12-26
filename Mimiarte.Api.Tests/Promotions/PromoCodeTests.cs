@@ -362,6 +362,40 @@ namespace Mimiarte.Api.Tests.Promotions
         }
 
         [Fact]
+        public async Task Code_deja_utilise_par_la_personne_refuse_des_le_devis()
+        {
+            var (kit, store, _) = Kit(Code(value: 10m));
+            store.Redemptions.Add(new PromoRedemption(1, store.Codes[0].Id, 99, "MA-1", null, PromoIdentity.EmailKey("camille@example.com"), "",
+                null, RedemptionStatuses.Used, 870, DateTime.UtcNow, DateTime.UtcNow, DateTime.UtcNow.AddDays(1)));
+            var quote = JsonSerializer.SerializeToElement(await kit.Checkout.QuoteAsync(new CartQuoteRequest
+                { Lines = PaymentTestKit.Request().Lines, PromoCode = "BIENVENUE10", Email = "Camille@Example.com" }));
+            Assert.False(quote.GetProperty("promoCode").GetProperty("valid").GetBoolean());
+            Assert.Equal(PromoCodeErrors.AlreadyUsed, quote.GetProperty("promoCode").GetProperty("errorCode").GetString());
+            // Personne inconnue (ni compte ni e-mail) : rien à vérifier au devis, le contrôle se fait à la commande.
+            var anonymous = JsonSerializer.SerializeToElement(await kit.Checkout.QuoteAsync(new CartQuoteRequest
+                { Lines = PaymentTestKit.Request().Lines, PromoCode = "BIENVENUE10" }));
+            Assert.True(anonymous.GetProperty("promoCode").GetProperty("valid").GetBoolean());
+        }
+
+        [Fact]
+        public void Code_illimite_par_personne_reste_valable()
+        {
+            Assert.Null(PromoCodeRules.Check(Code() with { UnlimitedPerPerson = true }, Facts(usedByPerson: true), Now));
+        }
+
+        [Fact]
+        public async Task Code_illimite_par_personne_accepte_au_devis_et_a_la_commande()
+        {
+            var (kit, store, _) = Kit(Code(value: 10m) with { UnlimitedPerPerson = true });
+            store.Redemptions.Add(new PromoRedemption(1, store.Codes[0].Id, 99, "MA-1", null, PromoIdentity.EmailKey("client@exemple.test"), "",
+                null, RedemptionStatuses.Used, 870, DateTime.UtcNow, DateTime.UtcNow, DateTime.UtcNow.AddDays(1)));
+            var quote = JsonSerializer.SerializeToElement(await kit.Checkout.QuoteAsync(new CartQuoteRequest
+                { Lines = PaymentTestKit.Request().Lines, PromoCode = "BIENVENUE10", Email = "client@exemple.test" }));
+            Assert.True(quote.GetProperty("promoCode").GetProperty("valid").GetBoolean());
+            Assert.Equal(OperationStatus.Success, (await kit.Checkout.CreateAsync(Request(email: "client@exemple.test"), null)).Status);
+        }
+
+        [Fact]
         public async Task Non_cumulable_plus_fort_retire_la_promo_de_la_ligne()
         {
             var (kit, _, sessions) = Kit(Code(value: 30m), () => new[] { Priced(unit: 8720, promo: 2180) });
@@ -662,7 +696,8 @@ namespace Mimiarte.Api.Tests.Promotions
             lock (_gate)
             {
                 if (maxUses is int max && Live(nowUtc).Count(r => r.CodeId == redemption.CodeId) >= max) return Task.FromResult<string?>(PromoCodeErrors.Exhausted);
-                if (Live(nowUtc).Any(r => r.CodeId == redemption.CodeId && r.OrderId != redemption.OrderId && Same(r, redemption.CustomerId, redemption.EmailKey, redemption.AddressKey)))
+                var unlimited = Codes.FirstOrDefault(c => c.Id == redemption.CodeId)?.UnlimitedPerPerson == true;
+                if (!unlimited && Live(nowUtc).Any(r => r.CodeId == redemption.CodeId && r.OrderId != redemption.OrderId && Same(r, redemption.CustomerId, redemption.EmailKey, redemption.AddressKey)))
                     return Task.FromResult<string?>(PromoCodeErrors.AlreadyUsed);
                 Redemptions.Add(redemption with { Id = Redemptions.Count + 1 });
                 return Task.FromResult<string?>(null);

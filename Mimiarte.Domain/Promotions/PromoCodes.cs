@@ -80,7 +80,7 @@ namespace Mimiarte.Domain.Promotions
         int Id, string Code, string? Description, string Kind, decimal Value, string Scope, IReadOnlyList<string> TargetKeys,
         bool Stackable, bool FirstOrderOnly, int? MaxUses, DateTime? StartsAtUtc, DateTime? EndsAtUtc, bool Enabled,
         DateTime CreatedAtUtc = default, DateTime UpdatedAtUtc = default, bool ShowInBanner = false,
-        IReadOnlyList<string>? BannerLangs = null)
+        IReadOnlyList<string>? BannerLangs = null, bool UnlimitedPerPerson = false)
     {
         /// <summary>Langues du site où le code paraît dans le bandeau (vide = toutes). Le code reste accepté partout.</summary>
         public bool ShownInBannerFor(string lang) => BannerLangs is not { Count: > 0 } || BannerLangs.Contains(lang);
@@ -274,7 +274,7 @@ namespace Mimiarte.Domain.Promotions
                 if (facts.CustomerId is not int customerId) return PromoCodeErrors.LoginRequired;
                 if (!c.TargetKeys.Contains(customerId.ToString(CultureInfo.InvariantCulture))) return PromoCodeErrors.NotForYou;
             }
-            if (facts.AlreadyUsedByPerson == true) return PromoCodeErrors.AlreadyUsed;
+            if (!c.UnlimitedPerPerson && facts.AlreadyUsedByPerson == true) return PromoCodeErrors.AlreadyUsed;
             if (c.FirstOrderOnly && facts.HasPaidOrder == true) return PromoCodeErrors.FirstOrder;
             return null;
         }

@@ -46,6 +46,7 @@ namespace Mimiarte.Dal.Repositories
             row.FirstOrderOnly = code.FirstOrderOnly;
             row.ShowInBanner = code.ShowInBanner && code.Scope != PromoCodeScopes.Customers;
             row.BannerLangs = string.Join(",", code.BannerLangs ?? Array.Empty<string>());
+            row.UnlimitedPerPerson = code.UnlimitedPerPerson;
             row.MaxUses = code.MaxUses;
             row.StartsAtUtc = Utc(code.StartsAtUtc);
             row.EndsAtUtc = Utc(code.EndsAtUtc);
@@ -112,11 +113,13 @@ namespace Mimiarte.Dal.Repositories
             // l'un après l'autre ; le second voit la réservation du premier (lecture validée) et peut être refusé.
             await using var tx = await _db.Database.BeginTransactionAsync(ct);
             await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM promo_codes WHERE id = {r.CodeId} FOR UPDATE", ct);
-            if (!await _db.PromoCodes.AnyAsync(c => c.Id == r.CodeId && c.Enabled, ct)) return PromoCodeErrors.Unknown;
+            var codeRow = await _db.PromoCodes.Where(c => c.Id == r.CodeId && c.Enabled)
+                .Select(c => new { c.UnlimitedPerPerson }).FirstOrDefaultAsync(ct);
+            if (codeRow is null) return PromoCodeErrors.Unknown;
 
             if (maxUses is int max && await Live(now).CountAsync(x => x.CodeId == r.CodeId, ct) >= max)
                 return PromoCodeErrors.Exhausted;
-            if (await SamePerson(Live(now).Where(x => x.CodeId == r.CodeId && x.OrderId != r.OrderId), r.CustomerId, r.EmailKey, r.AddressKey).AnyAsync(ct))
+            if (!codeRow.UnlimitedPerPerson && await SamePerson(Live(now).Where(x => x.CodeId == r.CodeId && x.OrderId != r.OrderId), r.CustomerId, r.EmailKey, r.AddressKey).AnyAsync(ct))
                 return PromoCodeErrors.AlreadyUsed;
 
             _db.PromoCodeRedemptions.Add(new PromoCodeRedemptionRow
@@ -190,7 +193,7 @@ namespace Mimiarte.Dal.Repositories
             r.Id, r.Code, r.Description, r.Kind, r.Value, r.Scope,
             JsonSerializer.Deserialize<List<string>>(string.IsNullOrWhiteSpace(r.TargetKeysJson) ? "[]" : r.TargetKeysJson) ?? new List<string>(),
             r.Stackable, r.FirstOrderOnly, r.MaxUses, r.StartsAtUtc, r.EndsAtUtc, r.Enabled, r.CreatedAtUtc, r.UpdatedAtUtc, r.ShowInBanner,
-            (r.BannerLangs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            (r.BannerLangs ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), r.UnlimitedPerPerson);
 
         private static PromoRedemption ToModel(PromoCodeRedemptionRow r) => new(
             r.Id, r.CodeId, r.OrderId, r.OrderNumber, r.CustomerId, r.EmailKey, r.AddressKey, r.CardFingerprint, r.Status,

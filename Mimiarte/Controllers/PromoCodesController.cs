@@ -15,7 +15,7 @@ namespace Mimiarte.Api.Controllers
     public sealed record PromoCodeBody(
         string? Code, string? Description, string? Kind, decimal Value, string? Scope, List<string>? TargetKeys,
         bool Stackable, bool FirstOrderOnly, int? MaxUses, DateTime? StartsAt, DateTime? EndsAt, bool Enabled,
-        DateTime? StartsAtUtc = null, DateTime? EndsAtUtc = null, bool ShowInBanner = false, List<string>? BannerLangs = null);
+        DateTime? StartsAtUtc = null, DateTime? EndsAtUtc = null, bool ShowInBanner = false, List<string>? BannerLangs = null, bool UnlimitedPerPerson = false);
 
     /// <summary>
     /// Admin · Codes promo : création, modification, suppression (refusée si le code a servi), utilisations.
@@ -117,7 +117,7 @@ namespace Mimiarte.Api.Controllers
                 (b.Kind ?? "").Trim().ToLowerInvariant(), b.Value, scope, keys, b.Stackable, b.FirstOrderOnly, b.MaxUses,
                 Utc(b.StartsAt ?? b.StartsAtUtc), Utc(b.EndsAt ?? b.EndsAtUtc), b.Enabled,
                 ShowInBanner: b.ShowInBanner && scope != PromoCodeScopes.Customers,   // jamais un code réservé à des clients
-                BannerLangs: BannerLanguages(b.BannerLangs));
+                BannerLangs: BannerLanguages(b.BannerLangs), UnlimitedPerPerson: b.UnlimitedPerPerson);
         }
 
         private static readonly string[] SiteLangs = { "fr", "en", "de", "es", "it", "ar", "zh" };
@@ -143,6 +143,7 @@ namespace Mimiarte.Api.Controllers
             firstOrderOnly = c.FirstOrderOnly,
             showInBanner = c.ShowInBanner,
             bannerLangs = c.BannerLangs ?? Array.Empty<string>(),
+            unlimitedPerPerson = c.UnlimitedPerPerson,
             maxUses = c.MaxUses,
             startsAt = c.StartsAtUtc,
             endsAt = c.EndsAtUtc,
@@ -164,7 +165,7 @@ namespace Mimiarte.Api.Controllers
         private static string Describe(PromoCode c)
             => $"{c.Code} · {(c.Kind == DiscountKinds.Percent ? $"-{c.Value.ToString(CultureInfo.InvariantCulture)} %" : $"-{c.Value.ToString(CultureInfo.InvariantCulture)} €")} · {c.Scope}" +
                (c.TargetKeys.Count > 0 ? $" ({string.Join(", ", c.TargetKeys.Take(10))})" : "") +
-               $" · {(c.Stackable ? "cumulable" : "non cumulable")}{(c.FirstOrderOnly ? " · 1re commande" : "")}" +
+               $" · {(c.Stackable ? "cumulable" : "non cumulable")}{(c.FirstOrderOnly ? " · 1re commande" : "")}{(c.UnlimitedPerPerson ? " · plusieurs fois par personne" : "")}" +
                $" · max {(c.MaxUses?.ToString(CultureInfo.InvariantCulture) ?? "illimité")} · {(c.Enabled ? "actif" : "désactivé")}";
 
         /// <summary>Historique de l'onglet Promotions (qui, quand, quoi) ; une erreur n'annule jamais l'action.</summary>

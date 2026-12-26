@@ -114,6 +114,10 @@ namespace Mimiarte.Api.Services.Promotions
             var now = Now;
             var usage = (await _store.UsageAsync(new[] { code.Id }, now, ct)).GetValueOrDefault(code.Id) ?? PromoCodeUsage.None;
             bool? usedByPerson = null, paidOrder = null;
+            // « Une fois par personne » vérifié dès le devis (panier, page de commande) quand la personne est connue (compte
+            // connecté ou e-mail saisi) : un code déjà utilisé n'apparaît plus comme appliqué avant le clic sur « Payer ».
+            if (!request.Full && (request.CustomerId != null || request.EmailKey != null))
+                usedByPerson = await _store.UsedByPersonAsync(code.Id, request.CustomerId, request.EmailKey, null, now, ct);
             if (request.Full)
             {
                 usedByPerson = await _store.UsedByPersonAsync(code.Id, request.CustomerId, request.EmailKey, request.AddressKey, now, ct);

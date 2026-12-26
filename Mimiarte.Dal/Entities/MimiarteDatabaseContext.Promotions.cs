@@ -62,6 +62,8 @@ namespace Mimiarte.Dal.Entities
         public bool ShowInBanner { get; set; }
         /// <summary>Langues du bandeau « fr,en » (vide = toutes) — migration AddPromoCodeBannerLangs.</summary>
         public string BannerLangs { get; set; } = string.Empty;
+        /// <summary>Utilisable plusieurs fois par la même personne — migration AddPromoCodeUnlimitedPerPerson.</summary>
+        public bool UnlimitedPerPerson { get; set; }
         public int? MaxUses { get; set; }
         public DateTime? StartsAtUtc { get; set; }
         public DateTime? EndsAtUtc { get; set; }
@@ -201,6 +203,7 @@ namespace Mimiarte.Dal.Entities
                 e.Property(x => x.FirstOrderOnly).HasColumnName("first_order_only");
                 e.Property(x => x.ShowInBanner).HasDefaultValue(false).HasColumnName("show_in_banner");
                 e.Property(x => x.BannerLangs).HasMaxLength(64).IsRequired().HasDefaultValue("").HasColumnName("banner_langs");
+                e.Property(x => x.UnlimitedPerPerson).HasDefaultValue(false).HasColumnName("unlimited_per_person");
                 e.Property(x => x.MaxUses).HasColumnName("max_uses");
                 e.Property(x => x.StartsAtUtc).HasColumnName("starts_at_utc");
                 e.Property(x => x.EndsAtUtc).HasColumnName("ends_at_utc");

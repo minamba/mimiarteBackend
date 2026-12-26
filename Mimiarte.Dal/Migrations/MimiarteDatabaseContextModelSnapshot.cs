@@ -2566,6 +2566,12 @@ namespace Mimiarte.Dal.Migrations
                         .HasColumnName("target_keys_json")
                         .HasDefaultValueSql("'[]'::jsonb");
 
+                    b.Property<bool>("UnlimitedPerPerson")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("unlimited_per_person");
+
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");
