@@ -2591,7 +2591,7 @@ namespace Mimiarte.Dal.Migrations
 
                             t.HasCheckConstraint("ck_promo_codes_scope", "scope IN ('site', 'collections', 'artworks', 'customers')");
 
-                            t.HasCheckConstraint("ck_promo_codes_value", "value > 0 AND (kind <> 'percent' OR value <= 90)");
+                            t.HasCheckConstraint("ck_promo_codes_value", "value > 0 AND (kind <> 'percent' OR value <= 100)");
                         });
                 });
 

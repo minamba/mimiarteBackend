@@ -185,7 +185,7 @@ namespace Mimiarte.Dal.Entities
                 {
                     t.HasCheckConstraint("ck_promo_codes_kind", "kind IN ('percent', 'amount')");
                     t.HasCheckConstraint("ck_promo_codes_scope", "scope IN ('site', 'collections', 'artworks', 'customers')");
-                    t.HasCheckConstraint("ck_promo_codes_value", "value > 0 AND (kind <> 'percent' OR value <= 90)");
+                    t.HasCheckConstraint("ck_promo_codes_value", "value > 0 AND (kind <> 'percent' OR value <= 100)");
                     t.HasCheckConstraint("ck_promo_codes_code", "code ~ '^[A-Z0-9_-]{3,30}$'");
                     t.HasCheckConstraint("ck_promo_codes_max_uses", "max_uses IS NULL OR max_uses >= 1");
                 });
